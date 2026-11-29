@@ -2,8 +2,8 @@
 
 Updated at the end of every step. A new session starts by reading this file.
 
-**Current milestone:** M4 DNS and interfaces
-**Current step:** M4.3 (not started)
+**Current milestone:** M5 Verdict and report (Level 1 done)
+**Current step:** M5.1 (not started)
 
 ## Milestones
 
@@ -30,7 +30,7 @@ Each milestone is split into small steps. One step = one small change I can read
 ### M4 DNS and interfaces
 - [x] M4.1 `whoami.akamai.net` resolver lookup with dnspython
 - [x] M4.2 Configured resolvers (`scutil --dns` on macOS, `/etc/resolv.conf` / resolvectl on Linux)
-- [ ] M4.3 VPN interface detection with psutil (watch for macOS system `utun` interfaces)
+- [x] M4.3 VPN interface detection with psutil (watch for macOS system `utun` interfaces)
 
 ### M5 Verdict and report (Level 1 done)
 - [ ] M5.1 `verdict.py` + table-driven tests for every verdict row
@@ -129,6 +129,12 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - From `scutil --dns` we skip entries with a `domain :` line (mdns `.local`, split-DNS for one company domain): they don't answer general lookups. The same server appears twice (plain and "scoped"); we dedupe by address and keep the copy with an interface. IPv6 `%en0` zone suffixes are stripped.
 - Parsers read saved output (`tests/fixtures/scutil_dns_*.txt`, `resolvectl_status.txt`, `resolv_conf_plain.txt`), so they're tested on every OS; `get_configured_resolvers` takes fake `run`/`read` functions. Real `resolvectl` prints `Current DNS Server:` at column 0, so only `Global`/`Link N` lines start a new section.
 - Unverified on a real Linux machine: the `resolvectl` fixture is written from the documented format. Check it in the M5.4 manual test.
+- VPN interface check (M4.3): `check_interfaces()` in `checks/interfaces.py`, a `CheckResult` named `vpn_interface` (matches the spec JSON). A tunnel counts only if its name matches `utun|wg|tun|ppp|ipsec|nordlynx|proton|tailscale` (prefix), it's up, and it has a routable address (not link-local `fe80::`/`169.254.x`, loopback or unspecified). Chosen over names only and over "any point-to-point interface".
+- Why the address rule: on a real Mac with no VPN, six `utun0..utun5` were up with only `fe80::` addresses (macOS system services). Names alone would report six VPNs. A real VPN gives its tunnel a routable address (`10.x`, `100.64.x`, a ULA/global IPv6).
+- Status follows the IPv4 precedent (the check reports, the verdict judges): tunnel found = `ok` with the names joined by `, ` as `value`; none = `ok` with `value=None`; psutil `Error`/`OSError` = `unavailable`. The reason lists ignored VPN-like names, so the report can explain the system `utun`s.
+- Interface names vs. IPv4 ownership (was an open question): the check gives no weight; M5.1 decides. Known gap: a Linux tunnel with a custom name (`myvpn`) is missed, but IPv4 ownership still sees a working VPN. Tailscale without an exit node shows as a tunnel; its ISP-owned IPv4 still gives NOT PROTECTED.
+- Synchronous (psutil reads local kernel data instantly), so no `asyncio.to_thread`. `stats`/`addrs` arguments take fakes in tests, like `get_configured_resolvers`.
+- psutil is a runtime dependency (added in M4.3, 7.2.2).
 
 ## Open questions
 
@@ -136,10 +142,10 @@ Resolve each one before (or during) the step in brackets.
 
 - [M5.3] Exit code clash: Typer/Click exits with 2 on usage errors, but the spec uses 2 for UNCERTAIN and 3 for usage errors. Remap Typer's usage errors to 3, or change the table?
 - [M5.1] Verdict rules: which verdict wins (and a detected captive portal should override everything with "log in first") when several rows match? What number counts as "too many checks unavailable"? How to handle a VPN on the router (no local VPN interface but the IPv4 is VPN-owned), which the current rules call NOT PROTECTED?
-- [M4.3] Linux VPN interface names don't always fit `wg*`/`tun*` (e.g. `nordlynx`, `wg0-mullvad`, custom WireGuard names). How much weight do interface names get vs. IPv4 ownership?
 - [M5.1] What `public-dns` means per check: for `dns` it isn't the VPN's resolver (a leak or warning?); for `ipv4`/`ipv6` it may be a VPN like Cloudflare WARP (exits from AS13335). Also: how to treat `unknown` (e.g. Andrews & Arnold, a real UK ISP, has no keyword and comes out `unknown`).
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI.
+- [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
 
 ## Notes for my portfolio
 
@@ -159,3 +165,4 @@ Concepts I learned and want to share about.
 - Heuristic classifiers and asymmetric errors: when one mistake hides a leak and the other only raises a false alarm, ties go to the cautious answer. Exact lists vs. keyword rules (Verizon's mobile network calls itself "Verizon Business"). Regex word boundaries (`\b`). Keeping safety rules in code and data in an editable file, and making a bad edit fail loudly. Shipping data files inside a Python package with `importlib.resources`.
 - DNS leaks from the inside: stub vs. recursive vs. authoritative resolvers, and why the resolver you configured (often the router) isn't the one doing the work. How a "who's asking" name like `whoami.akamai.net` makes the authoritative server report the resolver's own address. Why a private address in that answer proves the network is tampering with DNS. Library resolvers (`/etc/resolv.conf`) vs. the OS resolver, and how encrypted DNS profiles open a gap between them.
 - Reading what the OS is configured to ask vs. what really answers: stub config (router `192.168.0.1`) vs. the recursive resolver Akamai sees. How `scutil --dns` shows per-interface and per-domain resolvers, why a VPN adds its own scoped resolver on a `utun`, and why parsing real tool output means testing against saved samples (and finding your fixture format was right and your parser wrong).
+- Tunnel interfaces: how a VPN client creates a virtual point-to-point interface (`utun`, `wg0`) that the OS routes traffic into. Why "a `utun` is up" proves nothing on macOS (the system makes several for iCloud and Continuity), and how link-local vs. routable addresses tell a real VPN tunnel apart. Checking a heuristic against my own machine before trusting it.
