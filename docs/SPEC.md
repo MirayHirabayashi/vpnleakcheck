@@ -62,12 +62,15 @@ Level 1 is a single `vpnleakcheck` command that runs all four checks and prints 
 
 **Verdict rules (Level 1)**
 
+Rules are checked in this order; the first that matches wins.
+
 | Verdict | When |
 | --- | --- |
-| PROTECTED | VPN interface up, IPv4 owner is vpn/hosting, no IPv6 route outside the tunnel, resolver is vpn/hosting or matches the VPN's network |
-| LEAKING | VPN interface up, but IPv6 or the DNS resolver belongs to an ISP or mobile network |
-| NOT PROTECTED | No VPN interface, or IPv4 owner is an ISP or mobile network |
-| UNCERTAIN | Too many checks unavailable, or signals conflict |
+| LOG IN FIRST | A captive portal is detected (nothing else can be trusted until the user logs in) |
+| NOT PROTECTED | IPv4 owner is an ISP or mobile network, or no VPN interface and the IPv4 owner isn't vpn/hosting |
+| LEAKING | A VPN is active (interface up, or IPv4 owner is vpn/hosting), but IPv6 or the DNS resolver belongs to an ISP or mobile network |
+| UNCERTAIN | Any check that could change the answer is unavailable, conflicting, or has an unknown owner; or the resolver is a public DNS service |
+| PROTECTED | IPv4 owner is vpn/hosting, no IPv6 route outside the tunnel, resolver is vpn/hosting or in the VPN's network (same ASN) |
 
 ## Level 2 requirements
 

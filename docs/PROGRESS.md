@@ -3,7 +3,7 @@
 Updated at the end of every step. A new session starts by reading this file.
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.1 (not started)
+**Current step:** M5.2 (not started)
 
 ## Milestones
 
@@ -33,7 +33,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M4.3 VPN interface detection with psutil (watch for macOS system `utun` interfaces)
 
 ### M5 Verdict and report (Level 1 done)
-- [ ] M5.1 `verdict.py` + table-driven tests for every verdict row
+- [x] M5.1 `verdict.py` + table-driven tests for every verdict row
 - [ ] M5.2 Rich report
 - [ ] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
@@ -135,14 +135,20 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - Interface names vs. IPv4 ownership (was an open question): the check gives no weight; M5.1 decides. Known gap: a Linux tunnel with a custom name (`myvpn`) is missed, but IPv4 ownership still sees a working VPN. Tailscale without an exit node shows as a tunnel; its ISP-owned IPv4 still gives NOT PROTECTED.
 - Synchronous (psutil reads local kernel data instantly), so no `asyncio.to_thread`. `stats`/`addrs` arguments take fakes in tests, like `get_configured_resolvers`.
 - psutil is a runtime dependency (added in M4.3, 7.2.2).
+- Verdict (M5.1): `decide(results) -> VerdictResult(verdict, reasons)` in `verdict.py`, a pure function over `CheckResult`s; a missing check counts as unavailable. `Verdict` and `Reason` are `StrEnum`s; `Verdict` values are the report text (`"NOT PROTECTED"`), `Reason` values are snake_case codes for `--json`. Reasons list only what decided the verdict (the report shows every check anyway).
+- Rule order, first match wins: LOG IN FIRST > NOT PROTECTED > LEAKING > UNCERTAIN > PROTECTED. A definite bad finding beats "couldn't tell"; PROTECTED needs every check to answer. SPEC.md verdict table updated to match.
+- Captive portal gets its own 5th verdict, `LOG IN FIRST` (chosen over UNCERTAIN + reason), and wins over everything: behind a portal the IP checks can't be trusted.
+- "Too many unavailable" has no number: an unavailable/warning/unknown check gives UNCERTAIN only if no definite finding came first. A found leak is reported even if other checks failed. No tunnel + IPv4 unavailable = UNCERTAIN (maybe offline), not NOT PROTECTED.
+- VPN is "active" if a tunnel is up OR the IPv4 owner is vpn/hosting (or public-dns). IPv4 ownership is the stronger signal, so a router VPN or custom-named Linux tunnel can be PROTECTED, with the note reason `vpn_interface_not_found`. No tunnel + IPv4 unknown or owner lookup failed = NOT PROTECTED (cautious). A failed interface check only matters if the IPv4 owner can't vouch.
+- `public-dns`: on ipv4/ipv6 it counts as VPN (Cloudflare WARP); on dns it gives UNCERTAIN (`dns_resolver_public`), since a query through the tunnel and one leaking around it to 8.8.8.8 look the same. Any `unknown` or missing owner gives UNCERTAIN, except a resolver in the same ASN as a VPN-owned IPv4 (the spec's "matches the VPN's network").
+- Verdict tests are one parametrized table (`tests/test_verdict.py`): each row starts from a PROTECTED run and overrides only the checks that matter, plus a test that every `Verdict` has at least one row.
 
 ## Open questions
 
 Resolve each one before (or during) the step in brackets.
 
 - [M5.3] Exit code clash: Typer/Click exits with 2 on usage errors, but the spec uses 2 for UNCERTAIN and 3 for usage errors. Remap Typer's usage errors to 3, or change the table?
-- [M5.1] Verdict rules: which verdict wins (and a detected captive portal should override everything with "log in first") when several rows match? What number counts as "too many checks unavailable"? How to handle a VPN on the router (no local VPN interface but the IPv4 is VPN-owned), which the current rules call NOT PROTECTED?
-- [M5.1] What `public-dns` means per check: for `dns` it isn't the VPN's resolver (a leak or warning?); for `ipv4`/`ipv6` it may be a VPN like Cloudflare WARP (exits from AS13335). Also: how to treat `unknown` (e.g. Andrews & Arnold, a real UK ISP, has no keyword and comes out `unknown`).
+- [M5.3] Exit code for the new `LOG IN FIRST` verdict: 2 (like UNCERTAIN, "can't judge yet") or its own code?
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
@@ -166,3 +172,4 @@ Concepts I learned and want to share about.
 - DNS leaks from the inside: stub vs. recursive vs. authoritative resolvers, and why the resolver you configured (often the router) isn't the one doing the work. How a "who's asking" name like `whoami.akamai.net` makes the authoritative server report the resolver's own address. Why a private address in that answer proves the network is tampering with DNS. Library resolvers (`/etc/resolv.conf`) vs. the OS resolver, and how encrypted DNS profiles open a gap between them.
 - Reading what the OS is configured to ask vs. what really answers: stub config (router `192.168.0.1`) vs. the recursive resolver Akamai sees. How `scutil --dns` shows per-interface and per-domain resolvers, why a VPN adds its own scoped resolver on a `utun`, and why parsing real tool output means testing against saved samples (and finding your fixture format was right and your parser wrong).
 - Tunnel interfaces: how a VPN client creates a virtual point-to-point interface (`utun`, `wg0`) that the OS routes traffic into. Why "a `utun` is up" proves nothing on macOS (the system makes several for iCloud and Continuity), and how link-local vs. routable addresses tell a real VPN tunnel apart. Checking a heuristic against my own machine before trusting it.
+- Turning many signals into one answer: overlapping rules need an explicit precedence, and "first match wins" with a cautious order (definite bad finding > couldn't tell > safe). Why "too many failures" is better as "a failure that could change the answer" than as a number. Table-driven tests with `pytest.mark.parametrize`: one row per rule, each a small change from a known-good baseline.
