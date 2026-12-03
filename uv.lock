@@ -462,6 +462,7 @@ dependencies = [
     { name = "dnspython" },
     { name = "httpx" },
     { name = "psutil" },
+    { name = "rich" },
     { name = "typer" },
 ]
 
@@ -477,6 +478,7 @@ requires-dist = [
     { name = "dnspython", specifier = ">=2.9.2" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "psutil", specifier = ">=7.2.2" },
+    { name = "rich", specifier = ">=15.0.0" },
     { name = "typer", specifier = ">=0.29.1" },
 ]
 

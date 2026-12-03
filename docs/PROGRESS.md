@@ -3,7 +3,7 @@
 Updated at the end of every step. A new session starts by reading this file.
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.2 (not started)
+**Current step:** M5.2b (not started)
 
 ## Milestones
 
@@ -34,7 +34,8 @@ Each milestone is split into small steps. One step = one small change I can read
 
 ### M5 Verdict and report (Level 1 done)
 - [x] M5.1 `verdict.py` + table-driven tests for every verdict row
-- [ ] M5.2 Rich report
+- [x] M5.2 Rich report (`report.py`, rendering only)
+- [ ] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
 - [ ] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
@@ -142,6 +143,13 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - VPN is "active" if a tunnel is up OR the IPv4 owner is vpn/hosting (or public-dns). IPv4 ownership is the stronger signal, so a router VPN or custom-named Linux tunnel can be PROTECTED, with the note reason `vpn_interface_not_found`. No tunnel + IPv4 unknown or owner lookup failed = NOT PROTECTED (cautious). A failed interface check only matters if the IPv4 owner can't vouch.
 - `public-dns`: on ipv4/ipv6 it counts as VPN (Cloudflare WARP); on dns it gives UNCERTAIN (`dns_resolver_public`), since a query through the tunnel and one leaking around it to 8.8.8.8 look the same. Any `unknown` or missing owner gives UNCERTAIN, except a resolver in the same ASN as a VPN-owned IPv4 (the spec's "matches the VPN's network").
 - Verdict tests are one parametrized table (`tests/test_verdict.py`): each row starts from a PROTECTED run and overrides only the checks that matter, plus a test that every `Verdict` has at least one row.
+- M5.2 split in two: the report (M5.2) and the orchestrator + CLI wiring (M5.2b). Nothing ran the checks together yet, and both together were too much to read in one step.
+- Report (M5.2): `render_report(console, results, verdict, resolvers=())` in `report.py`, printing to a Rich `Console` the caller passes in, so tests render into a `StringIO` with `color_system=None`. Pure rendering: it decides nothing. Rich is a direct runtime dependency (15.0.0; Typer already pulled it in, but we import it ourselves now).
+- Layout: headline (`VERDICT: summary`, coloured by verdict), then a `Table.grid` with one row per check (VPN interface, Wi-Fi login, Public IPv4, Public IPv6, DNS resolver), then a `Fix:` line (none for PROTECTED). Label, value and badge columns never wrap; only the note column does, so rows stay aligned on narrow terminals.
+- Row badges come from the verdict's reason codes, not only `check.status`: checks never mark themselves `leak` (an ISP resolver is `ok` + `isp/residential`). Every `Reason` maps to one row (`REASON_ROW`) and a short note (`REASON_TEXT`), and a test keeps both maps complete. Badge order: `not trusted` (every non-portal row under LOG IN FIRST) > `LEAK` (definite finding) > `unavailable` > `check` (warning or doubt) > `ok`. `vpn_interface_not_found` is a note only and keeps the row `ok`. A failed or warning check with no verdict reason shows its own `reason` text.
+- `no_vpn` sits on the IPv4 row (websites see a non-VPN address), not the interface row.
+- Owner display: ARIN-style holders `"HANDLE - Full Name"` show only the full name; other formats are shown raw; an owner with only an ASN shows `AS64500`. Display only; `Owner.org` stays raw.
+- Configured resolvers are a dim `configured: 10.2.0.1 (utun4), 192.168.0.1 (en0)` line under the DNS row, printed after the table (DNS stays the last row) so its width can't stretch the value column; skipped when the list is empty.
 
 ## Open questions
 
@@ -173,3 +181,4 @@ Concepts I learned and want to share about.
 - Reading what the OS is configured to ask vs. what really answers: stub config (router `192.168.0.1`) vs. the recursive resolver Akamai sees. How `scutil --dns` shows per-interface and per-domain resolvers, why a VPN adds its own scoped resolver on a `utun`, and why parsing real tool output means testing against saved samples (and finding your fixture format was right and your parser wrong).
 - Tunnel interfaces: how a VPN client creates a virtual point-to-point interface (`utun`, `wg0`) that the OS routes traffic into. Why "a `utun` is up" proves nothing on macOS (the system makes several for iCloud and Continuity), and how link-local vs. routable addresses tell a real VPN tunnel apart. Checking a heuristic against my own machine before trusting it.
 - Turning many signals into one answer: overlapping rules need an explicit precedence, and "first match wins" with a cautious order (definite bad finding > couldn't tell > safe). Why "too many failures" is better as "a failure that could change the answer" than as a number. Table-driven tests with `pytest.mark.parametrize`: one row per rule, each a small change from a known-good baseline.
+- Separating deciding from showing: the verdict returns plain data, and the report is a pure function of it, so it's testable by rendering to a string. Rich basics: `Console`, `Text` with styles, `Table.grid`, `Padding`; why `no_wrap` columns keep a table readable on narrow terminals, and why a test console needs `color_system=None` and a fixed width.
