@@ -22,6 +22,18 @@ NETWORK_AUTH_REQUIRED = 511
 LOG_IN_FIRST = "Log in to this Wi-Fi first, then run vpnleakcheck again"
 
 
+async def _has_body(response: httpx.Response) -> bool:
+    """True as soon as the first byte of the body arrives.
+
+    We only need to know whether the body is empty, so we stop at the first
+    non-empty chunk and never download the rest.
+    """
+    async for chunk in response.aiter_bytes():
+        if chunk:
+            return True
+    return False
+
+
 async def check_captive_portal(
     client: httpx.AsyncClient,
     endpoint: Endpoint = CAPTIVE_PORTAL_ENDPOINT,
@@ -35,7 +47,13 @@ async def check_captive_portal(
     try:
         # Never follow redirects, even if the caller's client does: the
         # redirect itself is the evidence we are looking for.
-        response = await client.get(endpoint.url, follow_redirects=False)
+        # Streamed, so the body is only read as far as we choose: the probe
+        # is plain HTTP, and the network could answer with gigabytes.
+        async with client.stream(
+            "GET", endpoint.url, follow_redirects=False
+        ) as response:
+            code = response.status_code
+            empty = code in (200, 204) and not await _has_body(response)
     except httpx.HTTPError:
         # No connection, timeout, ...: offline, or the network drops everything.
         return CheckResult(
@@ -44,10 +62,8 @@ async def check_captive_portal(
             reason=f"Couldn't reach the {endpoint.name} portal probe",
         )
 
-    code = response.status_code
-
     # The expected answer: an empty 204 (Firefox also accepts an empty 200).
-    if code in (200, 204) and not response.content:
+    if empty:
         return CheckResult(
             name=CAPTIVE_PORTAL_CHECK,
             status=Status.OK,

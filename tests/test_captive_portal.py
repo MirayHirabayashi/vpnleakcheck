@@ -125,3 +125,28 @@ def test_probe_error_status_is_not_proof_of_a_portal(code: int) -> None:
 
     assert result.status == Status.UNAVAILABLE
     assert str(code) in result.reason
+
+
+class EndlessBody(httpx.AsyncByteStream):
+    """A body that never ends, as a hostile network could send."""
+
+    def __init__(self) -> None:
+        self.chunks_sent = 0
+
+    async def __aiter__(self):
+        while True:
+            self.chunks_sent += 1
+            if self.chunks_sent > 1000:  # safety net: fail, don't hang the suite
+                raise AssertionError("the check kept reading the body")
+            yield b"x" * 1024
+
+
+@respx.mock
+def test_body_is_not_downloaded_past_the_first_chunk() -> None:
+    body = EndlessBody()
+    respx.get(PROBE_URL).mock(return_value=httpx.Response(200, stream=body))
+
+    result = run_check()
+
+    assert result.status == Status.WARNING  # a 200 with a body is a portal
+    assert body.chunks_sent == 1

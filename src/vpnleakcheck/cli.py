@@ -7,7 +7,7 @@ import typer
 from rich.console import Console
 
 from vpnleakcheck.report import render_report
-from vpnleakcheck.run import run
+from vpnleakcheck.run import DEFAULT_TIMEOUT, run
 
 app = typer.Typer(add_completion=False)
 
@@ -35,9 +35,9 @@ def main(
         typer.Option(
             "--timeout",
             min=0.5,
-            help="Seconds to wait for each request.",
+            help="Seconds each check or ownership lookup may take.",
         ),
-    ] = 5.0,
+    ] = DEFAULT_TIMEOUT,
 ) -> None:
     """Check whether your VPN is protecting you on the current network."""
     # Created here, not at import, so it writes to whatever stdout is current

@@ -3,7 +3,7 @@
 Updated at the end of every step. A new session starts by reading this file.
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.2c (not started)
+**Current step:** M5.3 (not started)
 
 ## Milestones
 
@@ -36,7 +36,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.1 `verdict.py` + table-driven tests for every verdict row
 - [x] M5.2 Rich report (`report.py`, rendering only)
 - [x] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
-- [ ] M5.2c Security hardening: overall run deadline (a pending check becomes `unavailable`), capped portal-probe body, one sanitiser for untrusted text in the report (drop control characters, cap length), httpx `trust_env=False`, absolute `/usr/sbin/scutil`
+- [x] M5.2c Security hardening: overall run deadline (a pending check becomes `unavailable`), capped portal-probe body, one sanitiser for untrusted text in the report (drop control characters, cap length), httpx `trust_env=False`, absolute `/usr/sbin/scutil`
 - [ ] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
@@ -159,9 +159,15 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - The default run still exits 0 for every verdict until M5.3. When M6.1 adds the first subcommand, `main` must return early if `ctx.invoked_subcommand` is set, or every subcommand would run the checks first.
 - First real run (2026-12-18, home, VPN off): NOT PROTECTED in 2.2 s.
 - Security review (2026-12-18, before M6): base is sound (read-only, no sudo, TLS verified, redirects off, IPs validated, private IPs never sent out, no shell, Rich `Text` blocks markup injection, CI SHA-pinned, read-only token). Three fixes go in their own step, M5.2c, right after M5.2b, because they affect the M5.4 real-network test. A full security milestone was rejected as too big for the work; M6 security rules are written into the M6.1/M6.3 lines instead.
-- Why a run deadline: httpx's `timeout` applies to each read, not the whole request, so a hostile network can drip the plain-HTTP portal probe one byte every few seconds and hang the tool forever. M5.2c adds an overall `asyncio.timeout` per check chain and reads at most a few KB of the probe body.
+- Why a run deadline: httpx's `timeout` applies to each read, not the whole request, so a hostile network can drip the plain-HTTP portal probe one byte every few seconds and hang the tool forever. M5.2c adds a wall-clock `asyncio.timeout` per stage (see below) and stops reading the probe body at the first byte.
 - Untrusted text (portal `Location` arrives over plain HTTP; RIPEstat holder names come from whoever registered the AS; later the SSID) is cleaned only for display: control characters dropped, length capped. `--json` keeps the raw value.
 - httpx `trust_env=False` (decided 2026-12-18): proxy environment variables (`HTTPS_PROXY`, `ALL_PROXY`) are ignored, so the tool always measures the direct route that the browser and the DNS check use. Followed proxies could give PROTECTED while the browser leaks. Side effect: `SSL_CERT_FILE`/`SSL_CERT_DIR` are ignored too (certifi only).
+- Run deadline (M5.2c): per stage, not per chain or per run. The check gets `--timeout` seconds, then its owner lookup gets its own `--timeout`; a cut-off check becomes `unavailable` ("No answer within N s"), a cut-off owner lookup leaves the IP and reads as owner unknown. Rejected: one deadline per chain (a slow RIPEstat throws away a found IP) and one per run (one stuck check cancels every check). `--timeout` now means "no check or lookup takes longer than N s"; a run ends within about 2N. `run_checks` takes `timeout` (default `DEFAULT_TIMEOUT = 5.0`, shared with the CLI).
+- `get_configured_resolvers` runs in a thread with no deadline: a thread can't be cancelled, and `asyncio.run` waits for it at exit anyway. Its command's own 5 s limit bounds it.
+- Portal probe body (M5.2c): streamed (`client.stream`), stops at the first non-empty chunk. The check only needs "empty or not", so the cap is one chunk rather than "a few KB". Other HTTP bodies aren't capped: they come over TLS from the services themselves, so the local network can't inflate them.
+- Sanitiser (M5.2c): `clean(text, limit=100)` in `sanitize.py`, its own module so M6.3 can reuse it. Whitespace becomes a space (a newline could fake a report row); every other Unicode category "C" character is dropped (control incl. ESC, format incl. bidi overrides and zero-width, private-use, unassigned). Over the limit ends in `…`. Checked first: Rich's `Text` drops BEL but keeps ESC and U+202E. The report cleans every string from a `CheckResult` (values, owner text, check reasons) and the configured-resolvers line.
+- Report columns (M5.2c): value column capped at `VALUE_WIDTH = 50` with `…`; label and badge have a `min_width`. Without this a long value (hostile holder name, long login URL) made Rich shrink every column, down to `Pub…` and `u…`, which could hide a LEAK badge. Badges now stay whole down to about 80 columns.
+- Commands by absolute path (M5.2c): `/usr/sbin/scutil`; on Linux `/usr/bin/resolvectl` then `/bin/resolvectl`, never a PATH search. `_run` returns `None` when the program isn't at that path (`FileNotFoundError`) and `""` when it ran but failed, so a failing resolvectl isn't run a second time through the merged-/usr `/bin` symlink.
 
 ## Open questions
 
@@ -169,6 +175,7 @@ Resolve each one before (or during) the step in brackets.
 
 - [M5.3] Exit code clash: Typer/Click exits with 2 on usage errors, but the spec uses 2 for UNCERTAIN and 3 for usage errors. Remap Typer's usage errors to 3, or change the table?
 - [M5.3] Exit code for the new `LOG IN FIRST` verdict: 2 (like UNCERTAIN, "can't judge yet") or its own code?
+- [M5.4] Report layout on narrow terminals: at 80 columns the note column is squeezed (one word per line when the value is long), and below about 75 columns the badges drop off. Decide during the manual test whether to move notes to their own line under the row, or shorten owner names in the value column.
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
@@ -195,3 +202,4 @@ Concepts I learned and want to share about.
 - Turning many signals into one answer: overlapping rules need an explicit precedence, and "first match wins" with a cautious order (definite bad finding > couldn't tell > safe). Why "too many failures" is better as "a failure that could change the answer" than as a number. Table-driven tests with `pytest.mark.parametrize`: one row per rule, each a small change from a known-good baseline.
 - Separating deciding from showing: the verdict returns plain data, and the report is a pure function of it, so it's testable by rendering to a string. Rich basics: `Console`, `Text` with styles, `Table.grid`, `Padding`; why `no_wrap` columns keep a table readable on narrow terminals, and why a test console needs `color_system=None` and a fixed width.
 - Async with dependencies: when step B needs step A's answer, chain them inside one coroutine and gather the chains, so each pipeline moves at its own speed instead of waiting for the slowest check of a phase. Keeping blocking calls off the event loop with `asyncio.to_thread`. An orchestrator as the one place that knows how the pieces fit, and testing it with every outside dependency faked.
+- Hardening a tool that runs on a hostile network: per-read timeouts vs. wall-clock deadlines (`asyncio.timeout`) and the slow-drip attack, streaming a response so you never download more than you need, terminal escape and bidi-override injection (and checking what your library already strips before trusting it), and why a security tool runs system commands by absolute path.

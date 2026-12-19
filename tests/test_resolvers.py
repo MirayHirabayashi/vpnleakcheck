@@ -67,12 +67,17 @@ def test_resolvectl_reads_servers_per_link_with_continuation_lines():
     ]
 
 
-def fakes(command_output: str = "", file_text: str = ""):
-    """A fake `run` that records the command, and a fake `read`."""
+def fakes(command_output: str = "", file_text: str = "", missing: tuple[str, ...] = ()):
+    """A fake `run` that records the command, and a fake `read`.
+
+    Programs whose path is in `missing` aren't installed: `run` returns None.
+    """
     commands: list[list[str]] = []
 
-    def run(command: list[str]) -> str:
+    def run(command: list[str]) -> str | None:
         commands.append(command)
+        if command[0] in missing:
+            return None
         return command_output
 
     return commands, run, lambda path: file_text
@@ -81,7 +86,8 @@ def fakes(command_output: str = "", file_text: str = ""):
 def test_macos_uses_scutil():
     commands, run, read = fakes(fixture("scutil_dns_home.txt"), "nameserver 9.9.9.9")
     found = get_configured_resolvers("darwin", run, read)
-    assert commands == [["scutil", "--dns"]]
+    # The full path: never whatever `scutil` comes first in PATH.
+    assert commands == [["/usr/sbin/scutil", "--dns"]]
     assert found == [ConfiguredResolver("192.168.0.1", "en0")]
 
 
@@ -97,9 +103,37 @@ def test_linux_prefers_resolvectl():
         fixture("resolvectl_status.txt"), "nameserver 127.0.0.53"
     )
     found = get_configured_resolvers("linux", run, read)
-    assert commands[0][0] == "resolvectl"
+    assert commands == [["/usr/bin/resolvectl", "status", "--no-pager"]]
     assert ConfiguredResolver("10.0.2.3", "enp0s3") in found
     assert all(r.address != "127.0.0.53" for r in found)
+
+
+def test_linux_tries_bin_when_usr_bin_has_no_resolvectl():
+    commands, run, read = fakes(
+        fixture("resolvectl_status.txt"), missing=("/usr/bin/resolvectl",)
+    )
+    found = get_configured_resolvers("linux", run, read)
+    assert [c[0] for c in commands] == ["/usr/bin/resolvectl", "/bin/resolvectl"]
+    assert ConfiguredResolver("10.0.2.3", "enp0s3") in found
+
+
+def test_linux_failed_resolvectl_runs_only_once():
+    # On merged-/usr systems /bin/resolvectl is the same program: a failure
+    # mustn't run it twice (each try can take the full command timeout).
+    commands, run, read = fakes("", "nameserver 9.9.9.9")
+    found = get_configured_resolvers("linux", run, read)
+    assert len(commands) == 1
+    assert found == [ConfiguredResolver("9.9.9.9")]
+
+
+def test_no_resolvectl_anywhere_reads_resolv_conf():
+    commands, run, read = fakes(
+        "", "nameserver 9.9.9.9", missing=("/usr/bin/resolvectl", "/bin/resolvectl")
+    )
+    assert get_configured_resolvers("linux", run, read) == [
+        ConfiguredResolver("9.9.9.9")
+    ]
+    assert len(commands) == 2
 
 
 def test_linux_falls_back_to_resolv_conf_without_resolvectl():

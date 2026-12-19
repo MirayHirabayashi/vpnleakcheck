@@ -286,3 +286,32 @@ def test_configured_line_lines_up_with_the_value_column() -> None:
 
 def test_dns_is_the_last_row() -> None:
     assert list(ROWS)[-1] == "dns"
+
+
+def test_hostile_login_url_is_cleaned() -> None:
+    # The Location header comes over plain HTTP: anyone on the Wi-Fi writes it.
+    portal = CheckResult(
+        "captive_portal",
+        Status.WARNING,
+        value="http://login.example/\x1b[2J\u202egnp.exe",
+    )
+    output = render(
+        replace("captive_portal", portal),
+        VerdictResult(Verdict.LOG_IN_FIRST, (Reason.CAPTIVE_PORTAL,)),
+    )
+
+    assert "\x1b" not in output
+    assert "\u202e" not in output
+    assert "http://login.example/[2Jgnp.exe" in output
+
+
+def test_hostile_owner_name_is_cleaned_and_capped() -> None:
+    # Holder names are written by whoever registered the network.
+    hostile = Owner(org="EVIL - Evil\nLEAK  ok" + "x" * 300, asn=64500)
+    ipv4 = CheckResult("ipv4", Status.OK, value="185.65.134.1", owner=hostile)
+    output = render(replace("ipv4", ipv4), VerdictResult(Verdict.UNCERTAIN))
+
+    line = row(output, "Public IPv4")
+    assert "Evil LEAK  ok" in line
+    assert "…" in line
+    assert "x" * 101 not in line

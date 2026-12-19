@@ -19,10 +19,14 @@ from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Owner, Status
+from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
 
 INDENT = 2  # spaces before every line of the report
 GAP = 2  # spaces between columns
+# Widest the value column gets: an IPv6 address plus a short owner name. Leaves
+# room for the badge and some note on an 80-column terminal.
+VALUE_WIDTH = 50
 
 # Rows in display order, with their labels. DNS stays last: the configured
 # resolvers line is printed right after the table.
@@ -109,6 +113,9 @@ BADGE_STYLE = {
     "unavailable": "yellow",
     "not trusted": "dim",
 }
+# Label and badge never shrink, so a long value can't hide them.
+LABEL_WIDTH = max(len(label) for label in ROWS.values())
+BADGE_WIDTH = max(len(badge) for badge in BADGE_STYLE)
 
 DNS_FIX = (
     "turn on your VPN's DNS protection, or set DNS manually "
@@ -134,9 +141,12 @@ def render_report(
     # Label, value and badge never wrap; only the note column does, so the
     # columns stay lined up on a narrow terminal.
     table = Table.grid(padding=(0, GAP))
-    table.add_column(no_wrap=True)  # label
-    table.add_column(no_wrap=True)  # value
-    table.add_column(no_wrap=True)  # badge
+    # The value column has a fixed maximum, so a long value (a login URL, a
+    # holder name) is cut with "…" instead of squeezing the label and badge
+    # columns, which would hide the badges.
+    table.add_column(no_wrap=True, min_width=LABEL_WIDTH)  # label
+    table.add_column(no_wrap=True, max_width=VALUE_WIDTH, overflow="ellipsis")
+    table.add_column(no_wrap=True, min_width=BADGE_WIDTH)  # badge
     table.add_column()  # note
     for name, label in ROWS.items():
         check = by_name.get(name, CheckResult(name=name, status=Status.UNAVAILABLE))
@@ -197,12 +207,13 @@ def _value_text(check: CheckResult) -> str:
         return f"{check.value} up" if check.value else "none up"
     if check.name == CAPTIVE_PORTAL_CHECK:
         if check.status is Status.WARNING:
-            return check.value or "login page"
+            return clean(check.value) if check.value else "login page"
         return "none"
     if check.value is None:
         return "none reachable" if check.name == IPV6_CHECK else "-"
     owner = _owner_text(check.owner)
-    return f"{check.value} ({owner})" if owner else check.value
+    value = clean(check.value)
+    return f"{value} ({owner})" if owner else value
 
 
 def _owner_text(owner: Owner | None) -> str:
@@ -216,7 +227,7 @@ def _owner_text(owner: Owner | None) -> str:
         name = name.split(" - ", 1)[1]
     if not name and owner.asn is not None:
         name = f"AS{owner.asn}"
-    return ", ".join(part for part in (name, owner.country) if part)
+    return clean(", ".join(part for part in (name, owner.country) if part))
 
 
 def _badge_and_note(check: CheckResult, verdict: VerdictResult) -> tuple[Text, Text]:
@@ -237,7 +248,7 @@ def _badge_and_note(check: CheckResult, verdict: VerdictResult) -> tuple[Text, T
 
     # A failed or odd check with no verdict reason still says why.
     if not note and check.status in (Status.UNAVAILABLE, Status.WARNING):
-        note = check.reason
+        note = clean(check.reason)
     return Text(badge, style=BADGE_STYLE[badge]), Text(note, style="dim")
 
 
@@ -246,7 +257,7 @@ def _resolvers_line(resolvers: Sequence[ConfiguredResolver]) -> Text:
     parts = [
         f"{r.address} ({r.interface})" if r.interface else r.address for r in resolvers
     ]
-    return Text("configured: " + ", ".join(parts), style="dim")
+    return Text(clean("configured: " + ", ".join(parts), limit=200), style="dim")
 
 
 def _fix(verdict: VerdictResult) -> str:

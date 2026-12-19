@@ -102,12 +102,15 @@ def mock_network(
 def run(
     resolver_ip: str | None,
     interface: CheckResult = TUNNEL_UP,
+    resolver: object | None = None,
+    timeout: float = 5.0,
 ) -> RunResult:
     async def go() -> RunResult:
         async with httpx.AsyncClient() as client:
             return await run_checks(
                 client,
-                FakeResolver(resolver_ip),
+                resolver or FakeResolver(resolver_ip),
+                timeout=timeout,
                 interfaces=lambda: interface,
                 configured=lambda: CONFIGURED,
             )
@@ -201,3 +204,69 @@ def test_offline_does_not_crash_and_is_uncertain() -> None:
     assert checks["captive_portal"].status == Status.UNAVAILABLE
     assert asn_route.call_count == 0
     assert outcome.verdict.verdict == Verdict.UNCERTAIN
+
+
+# ------------------------------------------------------------ deadlines -----
+
+DEADLINE = 0.2  # seconds; short so the tests stay fast
+
+
+class DripBody(httpx.AsyncByteStream):
+    """A body that drips forever: each chunk arrives well inside httpx's
+    per-read timeout, so only the wall-clock deadline can stop it."""
+
+    def __init__(self, chunk: bytes) -> None:
+        self.chunk = chunk
+
+    async def __aiter__(self):
+        while True:
+            await asyncio.sleep(0.01)
+            yield self.chunk
+
+
+class HangingResolver:
+    """A DNS lookup that never answers."""
+
+    async def resolve(self, qname: str, rdtype: str) -> object:
+        await asyncio.sleep(3600)
+        raise AssertionError("unreachable")
+
+
+@respx.mock
+def test_dripping_portal_probe_is_cut_off_and_unavailable() -> None:
+    mock_network(VPN_IP, {VPN_IP: M247, VPN_RESOLVER: M247})
+    respx.get(CAPTIVE_PORTAL_ENDPOINT.url).mock(
+        return_value=httpx.Response(204, stream=DripBody(b""))
+    )
+
+    portal = by_name(run(VPN_RESOLVER, timeout=DEADLINE))["captive_portal"]
+
+    assert portal.status == Status.UNAVAILABLE
+    assert "0.2 s" in portal.reason
+
+
+@respx.mock
+def test_hanging_dns_lookup_is_cut_off_and_unavailable() -> None:
+    mock_network(VPN_IP, {VPN_IP: M247})
+
+    outcome = run(None, resolver=HangingResolver(), timeout=DEADLINE)
+    checks = by_name(outcome)
+
+    assert checks["dns"].status == Status.UNAVAILABLE
+    # The other checks finished normally.
+    assert checks["ipv4"].classification == Classification.VPN_HOSTING
+
+
+@respx.mock
+def test_slow_owner_lookup_keeps_the_ip() -> None:
+    mock_network(VPN_IP, {})
+    respx.get(OWNERSHIP_ASN_ENDPOINT.url).mock(
+        return_value=httpx.Response(200, stream=DripBody(b" "))
+    )
+
+    ipv4 = by_name(run(VPN_RESOLVER, timeout=DEADLINE))["ipv4"]
+
+    # The check's answer survives; only the owner is unknown.
+    assert ipv4.status == Status.OK
+    assert ipv4.value == VPN_IP
+    assert ipv4.owner is None

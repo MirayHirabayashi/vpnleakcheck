@@ -29,6 +29,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 RESOLV_CONF = Path("/etc/resolv.conf")
+# Full paths, never a PATH search: a fake `scutil` placed earlier in PATH would
+# otherwise run in place of the real one. resolvectl lives in /usr/bin, or in
+# /bin on older distributions; the first path that exists is used.
+SCUTIL = "/usr/sbin/scutil"
+RESOLVECTL_PATHS = ("/usr/bin/resolvectl", "/bin/resolvectl")
 COMMAND_TIMEOUT = 5  # seconds; these commands answer instantly when they work
 
 
@@ -118,8 +123,12 @@ def parse_resolvectl(text: str) -> list[ConfiguredResolver]:
     return _merge(found)
 
 
-def _run(command: list[str]) -> str:
-    """Run a read-only command and return its output, or "" if it can't run."""
+def _run(command: list[str]) -> str | None:
+    """Run a read-only command and return its output.
+
+    None: the program isn't installed at that path. "": it ran but failed or
+    timed out. The difference tells the caller whether to try another path.
+    """
     try:
         done = subprocess.run(
             command,
@@ -128,8 +137,10 @@ def _run(command: list[str]) -> str:
             timeout=COMMAND_TIMEOUT,
             check=True,
         )
+    except FileNotFoundError:
+        return None
     except (OSError, subprocess.SubprocessError):
-        return ""  # missing, timed out, or failed: the caller falls back
+        return ""  # timed out, or failed: the caller falls back
     return done.stdout
 
 
@@ -142,7 +153,7 @@ def _read(path: Path) -> str:
 
 def get_configured_resolvers(
     platform: str | None = None,
-    run: Callable[[list[str]], str] = _run,
+    run: Callable[[list[str]], str | None] = _run,
     read: Callable[[Path], str] = _read,
 ) -> list[ConfiguredResolver]:
     """The DNS servers this machine is set to use; an empty list if unknown.
@@ -153,10 +164,14 @@ def get_configured_resolvers(
     """
     platform = platform or sys.platform
     if platform == "darwin":
-        if found := parse_scutil(run(["scutil", "--dns"])):
+        if found := parse_scutil(run([SCUTIL, "--dns"]) or ""):
             return found
-    elif platform.startswith("linux") and (
-        found := parse_resolvectl(run(["resolvectl", "status", "--no-pager"]))
-    ):
-        return found
+    elif platform.startswith("linux"):
+        for path in RESOLVECTL_PATHS:
+            output = run([path, "status", "--no-pager"])
+            if output is None:
+                continue  # not installed here: try the next path
+            if found := parse_resolvectl(output):
+                return found
+            break  # it ran but told us nothing: same binary, no second try
     return parse_resolv_conf(read(RESOLV_CONF))
