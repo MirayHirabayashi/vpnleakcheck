@@ -3,7 +3,7 @@
 Updated at the end of every step. A new session starts by reading this file.
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.3 (not started)
+**Current step:** M5.2c (not started)
 
 ## Milestones
 
@@ -36,14 +36,15 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.1 `verdict.py` + table-driven tests for every verdict row
 - [x] M5.2 Rich report (`report.py`, rendering only)
 - [x] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
+- [ ] M5.2c Security hardening: overall run deadline (a pending check becomes `unavailable`), capped portal-probe body, one sanitiser for untrusted text in the report (drop control characters, cap length), httpx `trust_env=False`, absolute `/usr/sbin/scutil`
 - [ ] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
 
 ### M6 Baseline and history
-- [ ] M6.1 `baseline` save / show / clear, named baselines, VPN-up refusal
+- [ ] M6.1 `baseline` save / show / clear, named baselines, VPN-up refusal. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
 - [ ] M6.2 Baseline comparison in the default run
-- [ ] M6.3 SQLite history + `history` command, `--last`, `--export`, `--clear`
+- [ ] M6.3 SQLite history + `history` command, `--last`, `--export`, `--clear`. Security: the SSID is attacker-chosen, so use parameterised SQL only, the M5.2c sanitiser on display, CSV-injection escaping on export (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows and runs `VACUUM`; DB file `0600`
 
 ### M7 Kill switch, watch, release (Level 2 done)
 - [ ] M7.1 `killswitch` test
@@ -157,6 +158,10 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - CLI tests monkeypatch `cli.run` with a fake that records the timeout; `run()` itself isn't unit-tested (it only builds the real client), `run_checks` is tested with respx + fakes.
 - The default run still exits 0 for every verdict until M5.3. When M6.1 adds the first subcommand, `main` must return early if `ctx.invoked_subcommand` is set, or every subcommand would run the checks first.
 - First real run (2026-12-18, home, VPN off): NOT PROTECTED in 2.2 s.
+- Security review (2026-12-18, before M6): base is sound (read-only, no sudo, TLS verified, redirects off, IPs validated, private IPs never sent out, no shell, Rich `Text` blocks markup injection, CI SHA-pinned, read-only token). Three fixes go in their own step, M5.2c, right after M5.2b, because they affect the M5.4 real-network test. A full security milestone was rejected as too big for the work; M6 security rules are written into the M6.1/M6.3 lines instead.
+- Why a run deadline: httpx's `timeout` applies to each read, not the whole request, so a hostile network can drip the plain-HTTP portal probe one byte every few seconds and hang the tool forever. M5.2c adds an overall `asyncio.timeout` per check chain and reads at most a few KB of the probe body.
+- Untrusted text (portal `Location` arrives over plain HTTP; RIPEstat holder names come from whoever registered the AS; later the SSID) is cleaned only for display: control characters dropped, length capped. `--json` keeps the raw value.
+- httpx `trust_env=False` (decided 2026-12-18): proxy environment variables (`HTTPS_PROXY`, `ALL_PROXY`) are ignored, so the tool always measures the direct route that the browser and the DNS check use. Followed proxies could give PROTECTED while the browser leaks. Side effect: `SSL_CERT_FILE`/`SSL_CERT_DIR` are ignored too (certifi only).
 
 ## Open questions
 
@@ -165,7 +170,7 @@ Resolve each one before (or during) the step in brackets.
 - [M5.3] Exit code clash: Typer/Click exits with 2 on usage errors, but the spec uses 2 for UNCERTAIN and 3 for usage errors. Remap Typer's usage errors to 3, or change the table?
 - [M5.3] Exit code for the new `LOG IN FIRST` verdict: 2 (like UNCERTAIN, "can't judge yet") or its own code?
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
-- [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI.
+- [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
 
 ## Notes for my portfolio
