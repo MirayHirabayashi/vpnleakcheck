@@ -4,6 +4,10 @@ from importlib.metadata import version
 from typing import Annotated
 
 import typer
+from rich.console import Console
+
+from vpnleakcheck.report import render_report
+from vpnleakcheck.run import run
 
 app = typer.Typer(add_completion=False)
 
@@ -26,6 +30,21 @@ def main(
             help="Show the version and exit.",
         ),
     ] = False,
+    timeout: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            min=0.5,
+            help="Seconds to wait for each request.",
+        ),
+    ] = 5.0,
 ) -> None:
     """Check whether your VPN is protecting you on the current network."""
-    typer.echo("vpnleakcheck: checks are not implemented yet")
+    # Created here, not at import, so it writes to whatever stdout is current
+    # (the test runner swaps it).
+    console = Console()
+    # The spinner disappears when the block ends. On a non-terminal (a pipe, a
+    # test) Rich shows nothing.
+    with console.status("Checking your connection..."):
+        outcome = run(timeout)
+    render_report(console, outcome.results, outcome.verdict, outcome.resolvers)

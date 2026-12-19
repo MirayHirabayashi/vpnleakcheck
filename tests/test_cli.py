@@ -1,14 +1,43 @@
-"""Tests for the command-line interface."""
+"""Tests for the command-line interface.
+
+The CLI only wires things together, so these tests replace `run` with a fake
+that returns a canned result. The checks themselves are tested elsewhere;
+nothing here touches the network.
+"""
 
 from importlib.metadata import version
 
+import pytest
 from typer.testing import CliRunner
 
+from vpnleakcheck import cli
 from vpnleakcheck.cli import app
+from vpnleakcheck.result import CheckResult, Status
+from vpnleakcheck.run import RunResult
+from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
 
 # TERM=dumb makes Rich print plain text. Without it, Typer forces coloured
 # output on GitHub Actions, and the ANSI codes split "--version" in two.
 runner = CliRunner(env={"TERM": "dumb"})
+
+OFFLINE = RunResult(
+    results=(CheckResult("ipv4", Status.UNAVAILABLE),),
+    verdict=VerdictResult(Verdict.UNCERTAIN, (Reason.IPV4_UNAVAILABLE,)),
+    resolvers=(),
+)
+
+
+@pytest.fixture
+def fake_run(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace the real run; returns the list of timeouts it was called with."""
+    calls: list[float] = []
+
+    def fake(timeout: float) -> RunResult:
+        calls.append(timeout)
+        return OFFLINE
+
+    monkeypatch.setattr(cli, "run", fake)
+    return calls
 
 
 def test_version_prints_name_and_version() -> None:
@@ -18,14 +47,42 @@ def test_version_prints_name_and_version() -> None:
     assert result.output.strip() == f"vpnleakcheck {version('vpnleakcheck')}"
 
 
-def test_version_exits_before_running_checks() -> None:
-    result = runner.invoke(app, ["--version"])
+def test_version_exits_before_running_checks(fake_run: list[float]) -> None:
+    runner.invoke(app, ["--version"])
 
-    assert "not implemented" not in result.output
+    assert fake_run == []
 
 
-def test_help_lists_the_version_option() -> None:
+def test_help_lists_the_options() -> None:
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
     assert "--version" in result.output
+    assert "--timeout" in result.output
+
+
+def test_default_run_prints_the_report(fake_run: list[float]) -> None:
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == 0
+    assert "UNCERTAIN" in result.output
+    assert "Public IPv4" in result.output
+
+
+def test_default_timeout_is_five_seconds(fake_run: list[float]) -> None:
+    runner.invoke(app, [])
+
+    assert fake_run == [5.0]
+
+
+def test_timeout_option_is_passed_on(fake_run: list[float]) -> None:
+    runner.invoke(app, ["--timeout", "2"])
+
+    assert fake_run == [2.0]
+
+
+def test_timeout_below_half_a_second_is_refused(fake_run: list[float]) -> None:
+    result = runner.invoke(app, ["--timeout", "0"])
+
+    assert result.exit_code != 0
+    assert fake_run == []

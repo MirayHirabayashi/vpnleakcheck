@@ -3,7 +3,7 @@
 Updated at the end of every step. A new session starts by reading this file.
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.2b (not started)
+**Current step:** M5.3 (not started)
 
 ## Milestones
 
@@ -35,7 +35,7 @@ Each milestone is split into small steps. One step = one small change I can read
 ### M5 Verdict and report (Level 1 done)
 - [x] M5.1 `verdict.py` + table-driven tests for every verdict row
 - [x] M5.2 Rich report (`report.py`, rendering only)
-- [ ] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
+- [x] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
 - [ ] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
@@ -150,6 +150,13 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - `no_vpn` sits on the IPv4 row (websites see a non-VPN address), not the interface row.
 - Owner display: ARIN-style holders `"HANDLE - Full Name"` show only the full name; other formats are shown raw; an owner with only an ASN shows `AS64500`. Display only; `Owner.org` stays raw.
 - Configured resolvers are a dim `configured: 10.2.0.1 (utun4), 192.168.0.1 (en0)` line under the DNS row, printed after the table (DNS stays the last row) so its width can't stretch the value column; skipped when the list is empty.
+- Orchestrator (M5.2b): `run_checks(client, resolver, *, interfaces, configured) -> RunResult(results, verdict, resolvers)` in `run.py`, the only module that knows which checks exist. `run(timeout)` builds the real httpx client and resolver and wraps it in `asyncio.run()`; the CLI calls only `run`. Results come back in report order: `vpn_interface`, `captive_portal`, `ipv4`, `ipv6`, `dns`.
+- Ownership ordering: per-check chains (`_with_owner(client, check_ipv4(client))`), all run with one `asyncio.gather`, chosen over two phases (all checks, then all owner lookups). An owner lookup starts as soon as its own IP is known, never waiting for an unrelated slow check. Worst case is still about timeout + timeout (~10 s). At most 6 RIPEstat calls at once, within its limit of 8.
+- No IP (`value=None`) means no owner lookup; a failed lookup leaves `owner` and `classification` as `None`. The interface check runs directly (instant); `get_configured_resolvers` runs via `asyncio.to_thread`.
+- `--timeout` (float, default 5, `min=0.5`) sets both the httpx client timeout and the DNS resolver `lifetime`. A Rich `console.status` spinner shows during the run (Rich hides it on a non-terminal). The `Console` is created inside `main`, not at import, so `CliRunner` captures it.
+- CLI tests monkeypatch `cli.run` with a fake that records the timeout; `run()` itself isn't unit-tested (it only builds the real client), `run_checks` is tested with respx + fakes.
+- The default run still exits 0 for every verdict until M5.3. When M6.1 adds the first subcommand, `main` must return early if `ctx.invoked_subcommand` is set, or every subcommand would run the checks first.
+- First real run (2026-12-18, home, VPN off): NOT PROTECTED in 2.2 s.
 
 ## Open questions
 
@@ -182,3 +189,4 @@ Concepts I learned and want to share about.
 - Tunnel interfaces: how a VPN client creates a virtual point-to-point interface (`utun`, `wg0`) that the OS routes traffic into. Why "a `utun` is up" proves nothing on macOS (the system makes several for iCloud and Continuity), and how link-local vs. routable addresses tell a real VPN tunnel apart. Checking a heuristic against my own machine before trusting it.
 - Turning many signals into one answer: overlapping rules need an explicit precedence, and "first match wins" with a cautious order (definite bad finding > couldn't tell > safe). Why "too many failures" is better as "a failure that could change the answer" than as a number. Table-driven tests with `pytest.mark.parametrize`: one row per rule, each a small change from a known-good baseline.
 - Separating deciding from showing: the verdict returns plain data, and the report is a pure function of it, so it's testable by rendering to a string. Rich basics: `Console`, `Text` with styles, `Table.grid`, `Padding`; why `no_wrap` columns keep a table readable on narrow terminals, and why a test console needs `color_system=None` and a fixed width.
+- Async with dependencies: when step B needs step A's answer, chain them inside one coroutine and gather the chains, so each pipeline moves at its own speed instead of waiting for the slowest check of a phase. Keeping blocking calls off the event loop with `asyncio.to_thread`. An orchestrator as the one place that knows how the pieces fit, and testing it with every outside dependency faked.
