@@ -9,7 +9,7 @@ The VPN used is Cloudflare WARP, on macOS.
 |---|---|---|---|---|---|
 | 1 | Home, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-23 | See findings 1-3 |
 | 2 | Home, VPN on | PROTECTED (0) | UNCERTAIN (2) | 2026-12-23 | `warp+doh`. `utun6` found, no IPv6 outside the tunnel. See findings 4-5 |
-| 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | | | |
+| 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | UNCERTAIN (2) | 2026-12-23 | `tunnel_only`. A real leak: the resolver is the home ISP's. Should read LEAKING once finding 1 is fixed (M5.5), then rerun |
 | 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
 | 6 | Same network, logged in, VPN on | PROTECTED (0) | | | |
@@ -28,4 +28,4 @@ The VPN used is Cloudflare WARP, on macOS.
 4. Under WARP the two IPv4 services see different addresses (same /24, both
    AS13335, 3 runs of 3), so the check reports a disagreement. Fixed (M5.4b).
 5. Under WARP the DNS resolver is Cloudflare (`public-dns`), which is always
-   UNCERTAIN, even when the IPv4 is in the same network. Open.
+   UNCERTAIN, even when the IPv4 is in the same network. Fixed (M5.4c).

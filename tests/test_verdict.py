@@ -9,6 +9,7 @@ rejected by the checks themselves).
 
 import pytest
 
+from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult, decide
 
@@ -340,3 +341,30 @@ def test_missing_check_counts_as_unavailable() -> None:
 def test_verdict_values_are_the_report_text() -> None:
     assert Verdict.NOT_PROTECTED == "NOT PROTECTED"
     assert Verdict.LOG_IN_FIRST == "LOG IN FIRST"
+
+
+# ------------------------------------------- same-network public DNS ------
+
+# WARP's own proxy: loopback addresses, reported against the Wi-Fi interface.
+LOCAL = ConfiguredResolver("127.0.2.2", "en0")
+IN_TUNNEL = ConfiguredResolver("10.2.0.1", "utun4")
+ROUTER = ConfiguredResolver("192.168.0.1", "en0")
+
+
+@pytest.mark.parametrize(
+    ("resolvers", "dns_asn", "expected"),
+    [
+        pytest.param([LOCAL], VPN_ASN, Verdict.PROTECTED, id="local proxy"),
+        pytest.param([IN_TUNNEL], VPN_ASN, Verdict.PROTECTED, id="in the tunnel"),
+        pytest.param([ROUTER], VPN_ASN, Verdict.UNCERTAIN, id="router"),
+        pytest.param([LOCAL, ROUTER], VPN_ASN, Verdict.UNCERTAIN, id="mixed"),
+        pytest.param([], VPN_ASN, Verdict.UNCERTAIN, id="none known"),
+        pytest.param([LOCAL], OTHER_ASN, Verdict.UNCERTAIN, id="other network"),
+    ],
+)
+def test_public_dns_in_the_vpns_network(
+    resolvers: list[ConfiguredResolver], dns_asn: int, expected: Verdict
+) -> None:
+    results = run(ipv4=ipv4(C.PUBLIC_DNS), dns=dns(C.PUBLIC_DNS, dns_asn))
+
+    assert decide(results, resolvers).verdict is expected

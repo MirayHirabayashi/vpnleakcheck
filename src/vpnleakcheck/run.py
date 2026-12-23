@@ -119,7 +119,9 @@ async def run_checks(
 
     results = (interface_result, portal, ipv4, ipv6, dns)
     return RunResult(
-        results=results, verdict=decide(results), resolvers=tuple(resolvers)
+        results=results,
+        verdict=decide(results, resolvers),
+        resolvers=tuple(resolvers),
     )
 
 

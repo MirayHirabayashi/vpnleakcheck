@@ -1,7 +1,7 @@
 """Combine the check results into one verdict.
 
-Pure logic: no network, no I/O. It reads only `CheckResult` fields, so it
-never depends on how a check got its answer.
+Pure logic: no network, no I/O. It reads only `CheckResult` fields and the list
+of configured resolvers, so it never depends on how a check got its answer.
 
 The spec's verdict rows overlap (an ISP-owned IPv4 *and* an ISP resolver fits
 both NOT PROTECTED and LEAKING), so the rules run in a fixed order and the
@@ -20,14 +20,16 @@ A definite bad finding always beats "couldn't tell", and PROTECTED needs every
 check to have answered: the cautious order.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from ipaddress import ip_address
 
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
 from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
+from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Classification, Status
 
 
@@ -120,10 +122,15 @@ _VPN_LIKE = {Classification.VPN_HOSTING, Classification.PUBLIC_DNS}
 _EXPOSED = {Classification.ISP_RESIDENTIAL, Classification.MOBILE}
 
 
-def decide(results: Iterable[CheckResult]) -> VerdictResult:
+def decide(
+    results: Iterable[CheckResult],
+    resolvers: Sequence[ConfiguredResolver] = (),
+) -> VerdictResult:
     """Turn the checks of one run into a verdict.
 
-    A check that is missing from `results` counts as unavailable.
+    A check that is missing from `results` counts as unavailable. `resolvers`
+    are the DNS servers the system is configured to use; an empty list means
+    unknown.
     """
     by_name = {result.name: result for result in results}
 
@@ -166,7 +173,7 @@ def decide(results: Iterable[CheckResult]) -> VerdictResult:
             return VerdictResult(Verdict.LEAKING, leaks + notes)
 
     # 4. UNCERTAIN: anything left that we couldn't confirm.
-    doubts = _doubts(interface, ipv4, ipv6, dns, vpn_active)
+    doubts = _doubts(interface, ipv4, ipv6, dns, resolvers, vpn_active)
     if doubts:
         return VerdictResult(Verdict.UNCERTAIN, doubts + notes)
 
@@ -197,6 +204,7 @@ def _doubts(
     ipv4: CheckResult,
     ipv6: CheckResult,
     dns: CheckResult,
+    resolvers: Sequence[ConfiguredResolver],
     vpn_active: bool,
 ) -> tuple[Reason, ...]:
     """Everything that stops us from saying PROTECTED with confidence."""
@@ -228,8 +236,11 @@ def _doubts(
     elif dns.status is Status.WARNING:  # private answer: network made it up
         doubts.append(Reason.DNS_RESOLVER_SUSPICIOUS)
     elif dns.classification is Classification.PUBLIC_DNS:
-        # Through the tunnel or around it? From here they look the same.
-        doubts.append(Reason.DNS_RESOLVER_PUBLIC)
+        # Through the tunnel or around it? The answer alone looks the same. It
+        # is only trusted if it sits in the VPN's own network (Cloudflare WARP)
+        # and nothing on the local network is configured to handle DNS.
+        if not (_same_network(dns, ipv4) and _stays_off_lan(resolvers, interface)):
+            doubts.append(Reason.DNS_RESOLVER_PUBLIC)
     elif dns.classification is not Classification.VPN_HOSTING and not (
         _same_network(dns, ipv4)
     ):
@@ -245,3 +256,17 @@ def _same_network(dns: CheckResult, ipv4: CheckResult) -> bool:
     dns_asn = dns.owner.asn if dns.owner else None
     ipv4_asn = ipv4.owner.asn if ipv4.owner else None
     return dns_asn is not None and dns_asn == ipv4_asn
+
+
+def _stays_off_lan(
+    resolvers: Sequence[ConfiguredResolver], interface: CheckResult
+) -> bool:
+    """True if every configured resolver is this machine or inside the tunnel.
+
+    A router such as 192.168.0.1 may forward queries outside the VPN. No
+    configured resolvers means we don't know, so the answer is False.
+    """
+    tunnels = set(interface.value.split(", ")) if interface.value else set()
+    return bool(resolvers) and all(
+        ip_address(r.address).is_loopback or r.interface in tunnels for r in resolvers
+    )
