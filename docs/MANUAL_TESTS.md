@@ -1,0 +1,26 @@
+# Manual tests (M5.4)
+
+Real-network runs, redacted: no IP addresses or network names. Raw `--json`
+output stays in `manual-runs/` (gitignored).
+
+The VPN used is Cloudflare WARP, on macOS.
+
+| # | Scenario | Expected (exit) | Actual (exit) | Date | Notes |
+|---|---|---|---|---|---|
+| 1 | Home, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-23 | See findings 1-3 |
+| 2 | Home, VPN on | PROTECTED (0) | | | |
+| 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | | | |
+| 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
+| 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
+| 6 | Same network, logged in, VPN on | PROTECTED (0) | | | |
+| 7 | Wi-Fi off, VPN off | UNCERTAIN (2) | | | |
+
+## Findings
+
+1. The home ISP is classed `unknown`, so a DNS leak to its resolver would read as
+   UNCERTAIN instead of LEAKING. Open.
+2. At 75 columns the report's notes disappear. Open.
+3. Owner lookups fail often: 6 of 10 in five runs with the VPN off, and the row
+   still shows `ok`. Likely cause: one deadline covers both RIPEstat calls, so a
+   slow country call (10.7 s seen) throws away an ASN that already arrived.
+   Fixed (M5.4a): each call has its own deadline. Rerun to measure what's left.

@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.4 (not started)
+**Current step:** M5.4 (in progress; scenario 1 done, M5.5 comes before scenario 3)
 
 ## Milestones
 
@@ -40,7 +40,8 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
 - [x] M5.2c Security hardening: overall run deadline (a pending check becomes `unavailable`), capped portal-probe body, one sanitiser for untrusted text in the report (drop control characters, cap length), httpx `trust_env=False`, absolute `/usr/sbin/scutil`
 - [x] M5.3 `--json` output and exit codes
-- [ ] M5.4 Manual test on real networks
+- [ ] M5.4 Manual test on real networks (results in [MANUAL_TESTS.md](MANUAL_TESTS.md))
+- [x] M5.4a Fix: a deadline per RIPEstat request, so a slow country call keeps the ASN
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
 
 ### M6 Baseline and history
@@ -179,6 +180,10 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Entry wrapper (M5.3):** the command is now `cli:entry`, not `cli:app`. It runs Typer with `standalone_mode=False` and turns every error into exit 3, because Typer exits 2 on a bad option (= UNCERTAIN) and a Python crash exits 1 (= LEAKING). Rejected: changing the spec table to fit Typer. Usage errors print as plain text, without Typer's boxed style (that needs a private import).
 - **JSON shape (M5.3):** `json_output.py`: `verdict`, `reasons`, `checks`, `resolvers`, `timestamp` (UTC). Every check always has `status`, `value`, `owner`, `class`, `reason`, `null` when empty, so scripts never hit a missing key. Values are raw (not sanitised); `json.dumps` escapes control and non-ASCII characters.
 - **JSON leak status (M5.3):** a check the verdict blames gets `"status": "leak"`, matching the report's LEAK badge. So `REASON_CHECK` (was `REASON_ROW`) and `LEAK_REASONS` moved from `report.py` to `verdict.py`, shared by both outputs.
+
+- **Manual test log (M5.4):** a redacted table and findings in `docs/MANUAL_TESTS.md`; raw `--json` output in the gitignored `manual-runs/`. The test VPN is Cloudflare WARP.
+- **Per-request owner deadline (M5.4a):** `lookup_owner(client, ip, seconds)` limits each RIPEstat call on its own. One shared deadline cancelled both, so a slow country call (10.7 s seen) threw away the ASN; 6 of 10 real lookups came back empty. Replaces "a cut-off owner lookup" in "Run deadline (M5.2c)".
+- **Home ISP stays private:** the tester's ISP is not added to the shipped `known_providers.json`, since the public repo would reveal it. It goes in the local override file (M5.5), so M5.5 comes before manual scenario 3.
 
 ### Security hardening (M5.2c)
 

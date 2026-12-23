@@ -266,7 +266,8 @@ def test_slow_owner_lookup_keeps_the_ip() -> None:
 
     ipv4 = by_name(run(VPN_RESOLVER, timeout=DEADLINE))["ipv4"]
 
-    # The check's answer survives; only the owner is unknown.
+    # The check's answer survives, and so does the half of the owner that
+    # arrived in time (the country); only the slow ASN call is lost.
     assert ipv4.status == Status.OK
     assert ipv4.value == VPN_IP
-    assert ipv4.owner is None
+    assert ipv4.owner == Owner(org=None, asn=None, country="NL")

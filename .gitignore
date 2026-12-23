@@ -86,3 +86,6 @@ scratch/
 
 # Fake test fixtures (documentation-only IPs) are always committed
 !tests/fixtures/**
+
+# Raw manual test output: holds real IPs, never commit
+manual-runs/

@@ -35,16 +35,19 @@ _COUNTRY_CODE = re.compile(r"[A-Z]{2}")
 
 
 async def _ask_ripestat(
-    client: httpx.AsyncClient, endpoint: Endpoint, ip: str
+    client: httpx.AsyncClient, endpoint: Endpoint, ip: str, seconds: float | None
 ) -> dict[str, Any] | None:
     """Call one RIPEstat endpoint and return its `data` object, or None."""
     try:
-        response = await client.get(
-            endpoint.url, params={"resource": ip, "sourceapp": RIPESTAT_SOURCEAPP}
-        )
+        # A wall-clock limit per request: a slow one is dropped on its own.
+        async with asyncio.timeout(seconds):
+            response = await client.get(
+                endpoint.url, params={"resource": ip, "sourceapp": RIPESTAT_SOURCEAPP}
+            )
         response.raise_for_status()
         body = response.json()
-    except (httpx.HTTPError, ValueError):
+    except (TimeoutError, httpx.HTTPError, ValueError):
+        # TimeoutError: over `seconds`.
         # HTTPError: timeout, no connection, TLS failure, or a 4xx/5xx status.
         # ValueError: the body isn't JSON (json's error is a ValueError).
         return None
@@ -97,11 +100,15 @@ def _parse_country(data: dict[str, Any]) -> str | None:
     return None
 
 
-async def lookup_owner(client: httpx.AsyncClient, ip: str) -> Owner | None:
+async def lookup_owner(
+    client: httpx.AsyncClient, ip: str, seconds: float | None = None
+) -> Owner | None:
     """Find who owns `ip` (ASN and holder) and which country it is used in.
 
     Partial answers are kept: if only one request succeeds, the fields it
     couldn't fill are None. Returns None if nothing at all was learned.
+    `seconds` limits each request separately, so a slow country lookup never
+    throws away an ASN that already arrived.
 
     Private, loopback, link-local and documentation addresses are never sent:
     they mean nothing on the internet, and sending them would only leak
@@ -115,8 +122,8 @@ async def lookup_owner(client: httpx.AsyncClient, ip: str) -> Owner | None:
         return None
 
     asn_data, country_data = await asyncio.gather(
-        _ask_ripestat(client, OWNERSHIP_ASN_ENDPOINT, str(address)),
-        _ask_ripestat(client, OWNERSHIP_COUNTRY_ENDPOINT, str(address)),
+        _ask_ripestat(client, OWNERSHIP_ASN_ENDPOINT, str(address), seconds),
+        _ask_ripestat(client, OWNERSHIP_COUNTRY_ENDPOINT, str(address), seconds),
     )
 
     asn, org = _parse_asn(asn_data) if asn_data else (None, None)

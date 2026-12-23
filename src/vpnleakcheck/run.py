@@ -25,7 +25,7 @@ from vpnleakcheck.checks.interfaces import check_interfaces
 from vpnleakcheck.checks.ownership import classify, lookup_owner
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK, check_ipv4, check_ipv6
 from vpnleakcheck.checks.resolvers import ConfiguredResolver, get_configured_resolvers
-from vpnleakcheck.result import CheckResult, Owner, Status
+from vpnleakcheck.result import CheckResult, Status
 from vpnleakcheck.verdict import VerdictResult, decide
 
 DEFAULT_TIMEOUT = 5.0  # seconds; the CLI's --timeout default
@@ -60,17 +60,6 @@ async def _within(
         )
 
 
-async def _owner_within(
-    client: httpx.AsyncClient, ip: str, seconds: float
-) -> Owner | None:
-    """lookup_owner with the same wall-clock limit; too slow means unknown."""
-    try:
-        async with asyncio.timeout(seconds):
-            return await lookup_owner(client, ip)
-    except TimeoutError:
-        return None
-
-
 async def _with_owner(
     client: httpx.AsyncClient,
     name: str,
@@ -91,7 +80,7 @@ async def _with_owner(
     result = await _within(name, check, seconds)
     if result.value is None:
         return result
-    owner = await _owner_within(client, result.value, seconds)
+    owner = await lookup_owner(client, result.value, seconds)
     if owner is None:
         return result
     return replace(result, owner=owner, classification=classify(owner))

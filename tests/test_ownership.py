@@ -249,3 +249,38 @@ def test_non_global_address_is_never_sent(ip: str) -> None:
     # count makes that explicit.
     assert run_lookup(ip) is None
     assert respx.calls.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("slow", "expected"),
+    [
+        ("country", (True, False)),
+        ("asn", (False, True)),
+    ],
+)
+@respx.mock
+def test_slow_request_only_loses_its_own_half(
+    slow: str, expected: tuple[bool, bool]
+) -> None:
+    async def hang(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(60)
+        raise AssertionError("should have been cancelled")
+
+    for half, endpoint, name in (
+        ("asn", OWNERSHIP_ASN_ENDPOINT, "ripestat_prefix_overview_ipv4.json"),
+        ("country", OWNERSHIP_COUNTRY_ENDPOINT, "ripestat_geo_ipv4.json"),
+    ):
+        route = respx.get(url__startswith=endpoint.url)
+        if half == slow:
+            route.mock(side_effect=hang)
+        else:
+            route.respond(json=fixture(name))
+
+    async def go() -> Owner | None:
+        async with httpx.AsyncClient() as client:
+            return await lookup_owner(client, "8.8.8.8", seconds=0.05)
+
+    owner = asyncio.run(go())
+
+    assert owner is not None
+    assert (owner.asn is not None, owner.country is not None) == expected
