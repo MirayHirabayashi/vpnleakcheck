@@ -3,7 +3,7 @@
 Rendering only: it reads `CheckResult`s and the `VerdictResult` and decides
 nothing. A check never marks itself as a leak (an ISP resolver comes back
 `ok` with class isp/residential), so each row's badge comes from the
-verdict's reason codes, mapped to the row they belong to.
+verdict's reason codes, mapped to the check they are about.
 """
 
 from collections.abc import Iterable, Sequence
@@ -20,7 +20,13 @@ from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.sanitize import clean
-from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
+from vpnleakcheck.verdict import (
+    LEAK_REASONS,
+    REASON_CHECK,
+    Reason,
+    Verdict,
+    VerdictResult,
+)
 
 INDENT = 2  # spaces before every line of the report
 GAP = 2  # spaces between columns
@@ -38,30 +44,7 @@ ROWS = {
     DNS_CHECK: "DNS resolver",
 }
 
-# Which row each reason belongs to, and its short plain-English note.
-REASON_ROW: dict[Reason, str] = {
-    Reason.CAPTIVE_PORTAL: CAPTIVE_PORTAL_CHECK,
-    Reason.IPV4_ISP: IPV4_CHECK,
-    Reason.IPV4_MOBILE: IPV4_CHECK,
-    Reason.NO_VPN: IPV4_CHECK,
-    Reason.IPV6_ISP: IPV6_CHECK,
-    Reason.IPV6_MOBILE: IPV6_CHECK,
-    Reason.DNS_RESOLVER_ISP: DNS_CHECK,
-    Reason.DNS_RESOLVER_MOBILE: DNS_CHECK,
-    Reason.VPN_INTERFACE_UNAVAILABLE: INTERFACE_CHECK,
-    Reason.IPV4_UNAVAILABLE: IPV4_CHECK,
-    Reason.IPV4_SERVICES_DISAGREE: IPV4_CHECK,
-    Reason.IPV4_OWNER_UNKNOWN: IPV4_CHECK,
-    Reason.IPV6_UNAVAILABLE: IPV6_CHECK,
-    Reason.IPV6_SERVICES_DISAGREE: IPV6_CHECK,
-    Reason.IPV6_OWNER_UNKNOWN: IPV6_CHECK,
-    Reason.DNS_UNAVAILABLE: DNS_CHECK,
-    Reason.DNS_RESOLVER_SUSPICIOUS: DNS_CHECK,
-    Reason.DNS_RESOLVER_PUBLIC: DNS_CHECK,
-    Reason.DNS_OWNER_UNKNOWN: DNS_CHECK,
-    Reason.VPN_INTERFACE_NOT_FOUND: INTERFACE_CHECK,
-}
-
+# Each reason's short plain-English note.
 REASON_TEXT: dict[Reason, str] = {
     Reason.CAPTIVE_PORTAL: "this network wants you to log in",
     Reason.IPV4_ISP: "owned by an internet provider, not a VPN",
@@ -85,16 +68,6 @@ REASON_TEXT: dict[Reason, str] = {
     Reason.VPN_INTERFACE_NOT_FOUND: "none seen, but the IPv4 is a VPN's (router VPN?)",
 }
 
-# Reasons that are definite findings: their row gets a red LEAK badge.
-LEAK_REASONS = {
-    Reason.IPV4_ISP,
-    Reason.IPV4_MOBILE,
-    Reason.NO_VPN,
-    Reason.IPV6_ISP,
-    Reason.IPV6_MOBILE,
-    Reason.DNS_RESOLVER_ISP,
-    Reason.DNS_RESOLVER_MOBILE,
-}
 # Reasons that only add a note and never make a row look wrong.
 NOTE_REASONS = {Reason.VPN_INTERFACE_NOT_FOUND}
 
@@ -183,7 +156,7 @@ def _headline(verdict: VerdictResult) -> Text:
         case Verdict.NOT_PROTECTED:
             summary = "websites can see your real network"
         case Verdict.LEAKING:
-            rows = {REASON_ROW[r] for r in verdict.reasons}
+            rows = {REASON_CHECK[r] for r in verdict.reasons}
             leaking = [
                 part
                 for part, row in (("DNS", DNS_CHECK), ("IPv6", IPV6_CHECK))
@@ -232,7 +205,7 @@ def _owner_text(owner: Owner | None) -> str:
 
 def _badge_and_note(check: CheckResult, verdict: VerdictResult) -> tuple[Text, Text]:
     """The status badge and the short note for one row."""
-    reasons = [r for r in verdict.reasons if REASON_ROW[r] == check.name]
+    reasons = [r for r in verdict.reasons if REASON_CHECK[r] == check.name]
     note = "; ".join(REASON_TEXT[r] for r in reasons)
 
     if verdict.verdict is Verdict.LOG_IN_FIRST and check.name != CAPTIVE_PORTAL_CHECK:
@@ -273,7 +246,7 @@ def _fix(verdict: VerdictResult) -> str:
         case Verdict.NOT_PROTECTED:
             return f"Fix: connect your VPN (or check it really connected), {AGAIN}"
         case Verdict.LEAKING:
-            rows = {REASON_ROW[r] for r in verdict.reasons}
+            rows = {REASON_CHECK[r] for r in verdict.reasons}
             fixes = [
                 fix
                 for row, fix in ((DNS_CHECK, DNS_FIX), (IPV6_CHECK, IPV6_FIX))

@@ -187,7 +187,7 @@ $ vpnleakcheck
 | --- | --- |
 | 0 | PROTECTED |
 | 1 | LEAKING or NOT PROTECTED |
-| 2 | UNCERTAIN or offline |
+| 2 | UNCERTAIN, LOG IN FIRST or offline |
 | 3 | Usage or internal error |
 
 ## Edge cases, privacy and safety rules

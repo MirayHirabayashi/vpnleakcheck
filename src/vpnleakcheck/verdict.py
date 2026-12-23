@@ -70,6 +70,42 @@ class Reason(StrEnum):
     VPN_INTERFACE_NOT_FOUND = "vpn_interface_not_found"
 
 
+# Which check each reason is about. Shared by the report and --json.
+REASON_CHECK: dict[Reason, str] = {
+    Reason.CAPTIVE_PORTAL: CAPTIVE_PORTAL_CHECK,
+    Reason.IPV4_ISP: IPV4_CHECK,
+    Reason.IPV4_MOBILE: IPV4_CHECK,
+    Reason.NO_VPN: IPV4_CHECK,
+    Reason.IPV6_ISP: IPV6_CHECK,
+    Reason.IPV6_MOBILE: IPV6_CHECK,
+    Reason.DNS_RESOLVER_ISP: DNS_CHECK,
+    Reason.DNS_RESOLVER_MOBILE: DNS_CHECK,
+    Reason.VPN_INTERFACE_UNAVAILABLE: INTERFACE_CHECK,
+    Reason.IPV4_UNAVAILABLE: IPV4_CHECK,
+    Reason.IPV4_SERVICES_DISAGREE: IPV4_CHECK,
+    Reason.IPV4_OWNER_UNKNOWN: IPV4_CHECK,
+    Reason.IPV6_UNAVAILABLE: IPV6_CHECK,
+    Reason.IPV6_SERVICES_DISAGREE: IPV6_CHECK,
+    Reason.IPV6_OWNER_UNKNOWN: IPV6_CHECK,
+    Reason.DNS_UNAVAILABLE: DNS_CHECK,
+    Reason.DNS_RESOLVER_SUSPICIOUS: DNS_CHECK,
+    Reason.DNS_RESOLVER_PUBLIC: DNS_CHECK,
+    Reason.DNS_OWNER_UNKNOWN: DNS_CHECK,
+    Reason.VPN_INTERFACE_NOT_FOUND: INTERFACE_CHECK,
+}
+
+# Reasons that are definite findings: the check they are about is leaking.
+LEAK_REASONS = {
+    Reason.IPV4_ISP,
+    Reason.IPV4_MOBILE,
+    Reason.NO_VPN,
+    Reason.IPV6_ISP,
+    Reason.IPV6_MOBILE,
+    Reason.DNS_RESOLVER_ISP,
+    Reason.DNS_RESOLVER_MOBILE,
+}
+
+
 @dataclass(frozen=True)
 class VerdictResult:
     """The verdict plus the reason codes that led to it."""

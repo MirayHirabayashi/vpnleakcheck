@@ -11,15 +11,19 @@ from rich.console import Console
 
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.report import (
-    LEAK_REASONS,
     NOTE_REASONS,
-    REASON_ROW,
     REASON_TEXT,
     ROWS,
     render_report,
 )
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
-from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
+from vpnleakcheck.verdict import (
+    LEAK_REASONS,
+    REASON_CHECK,
+    Reason,
+    Verdict,
+    VerdictResult,
+)
 
 VPN = Owner(org="M247 M247 Europe SRL", asn=9009, country="NL")
 ISP = Owner(org="COMCAST-7922 - Comcast Cable Communications, LLC", asn=7922)
@@ -71,9 +75,9 @@ def row(output: str, label: str) -> str:
 
 
 def test_every_reason_has_a_row_and_a_note() -> None:
-    assert set(REASON_ROW) == set(Reason)
+    assert set(REASON_CHECK) == set(Reason)
     assert set(REASON_TEXT) == set(Reason)
-    assert set(REASON_ROW.values()) <= set(ROWS)
+    assert set(REASON_CHECK.values()) <= set(ROWS)
     assert not LEAK_REASONS & NOTE_REASONS
 
 

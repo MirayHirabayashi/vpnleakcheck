@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.3 (not started)
+**Current step:** M5.4 (not started)
 
 ## Milestones
 
@@ -39,7 +39,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.2 Rich report (`report.py`, rendering only)
 - [x] M5.2b Run every check together (`run_checks()`: checks in parallel, owners + classes on ipv4/ipv6/dns, `decide()`) and wire the default CLI run to the report
 - [x] M5.2c Security hardening: overall run deadline (a pending check becomes `unavailable`), capped portal-probe body, one sanitiser for untrusted text in the report (drop control characters, cap length), httpx `trust_env=False`, absolute `/usr/sbin/scutil`
-- [ ] M5.3 `--json` output and exit codes
+- [x] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
 
@@ -175,6 +175,11 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Exit code for now:** The default run still exits 0 for every verdict until M5.3. When M6.1 adds the first subcommand, `main` must return early if `ctx.invoked_subcommand` is set, or every subcommand would run the checks first.
 - **First real run:** First real run (2026-12-18, home, VPN off): NOT PROTECTED in 2.2 s.
 
+- **Exit codes (M5.3):** 0 PROTECTED, 1 LEAKING or NOT PROTECTED, 2 UNCERTAIN or LOG IN FIRST (both "can't judge yet"; `--json` names which), 3 usage or internal error. Replaces the "Exit code for now" note above.
+- **Entry wrapper (M5.3):** the command is now `cli:entry`, not `cli:app`. It runs Typer with `standalone_mode=False` and turns every error into exit 3, because Typer exits 2 on a bad option (= UNCERTAIN) and a Python crash exits 1 (= LEAKING). Rejected: changing the spec table to fit Typer. Usage errors print as plain text, without Typer's boxed style (that needs a private import).
+- **JSON shape (M5.3):** `json_output.py`: `verdict`, `reasons`, `checks`, `resolvers`, `timestamp` (UTC). Every check always has `status`, `value`, `owner`, `class`, `reason`, `null` when empty, so scripts never hit a missing key. Values are raw (not sanitised); `json.dumps` escapes control and non-ASCII characters.
+- **JSON leak status (M5.3):** a check the verdict blames gets `"status": "leak"`, matching the report's LEAK badge. So `REASON_CHECK` (was `REASON_ROW`) and `LEAK_REASONS` moved from `report.py` to `verdict.py`, shared by both outputs.
+
 ### Security hardening (M5.2c)
 
 - **Security review (2026-12-18, before M6):** base is sound (read-only, no sudo, TLS verified, redirects off, IPs validated, private IPs never sent out, no shell, Rich `Text` blocks markup injection, CI SHA-pinned, read-only token). Three fixes go in their own step, M5.2c, right after M5.2b, because they affect the M5.4 real-network test. A full security milestone was rejected as too big for the work; M6 security rules are written into the M6.1/M6.3 lines instead.
@@ -192,8 +197,6 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 
 Resolve each one before (or during) the step in brackets.
 
-- [M5.3] Exit code clash: Typer/Click exits with 2 on usage errors, but the spec uses 2 for UNCERTAIN and 3 for usage errors. Remap Typer's usage errors to 3, or change the table?
-- [M5.3] Exit code for the new `LOG IN FIRST` verdict: 2 (like UNCERTAIN, "can't judge yet") or its own code?
 - [M5.4] Report layout on narrow terminals: at 80 columns the note column is squeezed (one word per line when the value is long), and below about 75 columns the badges drop off. Decide during the manual test whether to move notes to their own line under the row, or shorten owner names in the value column.
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.

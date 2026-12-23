@@ -5,13 +5,16 @@ that returns a canned result. The checks themselves are tested elsewhere;
 nothing here touches the network.
 """
 
+import json
+import sys
+from dataclasses import replace
 from importlib.metadata import version
 
 import pytest
 from typer.testing import CliRunner
 
 from vpnleakcheck import cli
-from vpnleakcheck.cli import app
+from vpnleakcheck.cli import app, entry
 from vpnleakcheck.result import CheckResult, Status
 from vpnleakcheck.run import RunResult
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
@@ -59,12 +62,12 @@ def test_help_lists_the_options() -> None:
     assert result.exit_code == 0
     assert "--version" in result.output
     assert "--timeout" in result.output
+    assert "--json" in result.output
 
 
 def test_default_run_prints_the_report(fake_run: list[float]) -> None:
     result = runner.invoke(app, [])
 
-    assert result.exit_code == 0
     assert "UNCERTAIN" in result.output
     assert "Public IPv4" in result.output
 
@@ -86,3 +89,73 @@ def test_timeout_below_half_a_second_is_refused(fake_run: list[float]) -> None:
 
     assert result.exit_code != 0
     assert fake_run == []
+
+
+@pytest.mark.parametrize(
+    ("verdict", "code"),
+    [
+        (Verdict.PROTECTED, 0),
+        (Verdict.LEAKING, 1),
+        (Verdict.NOT_PROTECTED, 1),
+        (Verdict.UNCERTAIN, 2),
+        (Verdict.LOG_IN_FIRST, 2),
+    ],
+)
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_exit_code_follows_the_verdict(
+    monkeypatch: pytest.MonkeyPatch, verdict: Verdict, code: int, args: list[str]
+) -> None:
+    outcome = replace(OFFLINE, verdict=VerdictResult(verdict))
+    monkeypatch.setattr(cli, "run", lambda timeout: outcome)
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == code
+
+
+def test_json_prints_only_json(fake_run: list[float]) -> None:
+    result = runner.invoke(app, ["--json"])
+
+    assert json.loads(result.output)["verdict"] == "UNCERTAIN"
+
+
+def run_entry(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
+    """Run the real command function as the shell would; return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["vpnleakcheck", *args])
+    with pytest.raises(SystemExit) as exit_info:
+        entry()
+    return exit_info.value.code or 0
+
+
+def test_entry_passes_the_verdict_code_on(
+    monkeypatch: pytest.MonkeyPatch, fake_run: list[float]
+) -> None:
+    assert run_entry(monkeypatch) == 2
+
+
+def test_entry_version_exits_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run_entry(monkeypatch, "--version") == 0
+
+
+@pytest.mark.parametrize("args", [["--nope"], ["--timeout", "abc"]])
+def test_usage_error_exits_three(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_run: list[float],
+    args: list[str],
+) -> None:
+    assert run_entry(monkeypatch, *args) == 3
+    assert "Error" in capsys.readouterr().err
+    assert fake_run == []
+
+
+def test_crash_exits_three(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(timeout: float) -> RunResult:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "run", broken)
+
+    assert run_entry(monkeypatch) == 3
+    assert "boom" in capsys.readouterr().err
