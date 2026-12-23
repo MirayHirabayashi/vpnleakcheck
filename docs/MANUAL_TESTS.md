@@ -8,7 +8,7 @@ The VPN used is Cloudflare WARP, on macOS.
 | # | Scenario | Expected (exit) | Actual (exit) | Date | Notes |
 |---|---|---|---|---|---|
 | 1 | Home, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-23 | See findings 1-3 |
-| 2 | Home, VPN on | PROTECTED (0) | | | |
+| 2 | Home, VPN on | PROTECTED (0) | UNCERTAIN (2) | 2026-12-23 | `warp+doh`. `utun6` found, no IPv6 outside the tunnel. See findings 4-5 |
 | 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | | | |
 | 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
@@ -23,4 +23,9 @@ The VPN used is Cloudflare WARP, on macOS.
 3. Owner lookups fail often: 6 of 10 in five runs with the VPN off, and the row
    still shows `ok`. Likely cause: one deadline covers both RIPEstat calls, so a
    slow country call (10.7 s seen) throws away an ASN that already arrived.
-   Fixed (M5.4a): each call has its own deadline. Rerun to measure what's left.
+   Fixed (M5.4a): each call has its own deadline. Still open: after the fix, 2 of
+   10 lookups with WARP on came back without an ASN (UNCERTAIN, owner unknown).
+4. Under WARP the two IPv4 services see different addresses (same /24, both
+   AS13335, 3 runs of 3), so the check reports a disagreement. Fixed (M5.4b).
+5. Under WARP the DNS resolver is Cloudflare (`public-dns`), which is always
+   UNCERTAIN, even when the IPv4 is in the same network. Open.

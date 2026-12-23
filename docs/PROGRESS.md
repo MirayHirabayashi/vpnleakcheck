@@ -42,6 +42,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.3 `--json` output and exit codes
 - [ ] M5.4 Manual test on real networks (results in [MANUAL_TESTS.md](MANUAL_TESTS.md))
 - [x] M5.4a Fix: a deadline per RIPEstat request, so a slow country call keeps the ASN
+- [x] M5.4b Fix: IP services that answer from the same /24 (IPv6 /64) agree
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
 
 ### M6 Baseline and history
@@ -184,6 +185,8 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Manual test log (M5.4):** a redacted table and findings in `docs/MANUAL_TESTS.md`; raw `--json` output in the gitignored `manual-runs/`. The test VPN is Cloudflare WARP.
 - **Per-request owner deadline (M5.4a):** `lookup_owner(client, ip, seconds)` limits each RIPEstat call on its own. One shared deadline cancelled both, so a slow country call (10.7 s seen) threw away the ASN; 6 of 10 real lookups came back empty. Replaces "a cut-off owner lookup" in "Run deadline (M5.2c)".
 - **Home ISP stays private:** the tester's ISP is not added to the shipped `known_providers.json`, since the public repo would reveal it. It goes in the local override file (M5.5), so M5.5 comes before manual scenario 3.
+
+- **Same network is agreement (M5.4b):** different answers in one /24 (IPv6 /64) are `ok`, noted in `reason`; WARP gives each destination its own exit address. Chosen over comparing owners (extra lookups, bigger change); a VPN whose exits span blocks still reads as a disagreement.
 
 ### Security hardening (M5.2c)
 

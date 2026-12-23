@@ -8,7 +8,7 @@ import asyncio
 from collections import Counter
 from collections.abc import Mapping
 from enum import Enum
-from ipaddress import IPv4Address, IPv6Address
+from ipaddress import IPv4Address, IPv6Address, ip_network
 
 import httpx
 
@@ -18,6 +18,12 @@ from vpnleakcheck.result import CheckResult, Status
 IPV4_CHECK = "ipv4"
 IPV6_CHECK = "ipv6"
 
+# Addresses this close count as the same network. Some VPNs (Cloudflare WARP)
+# use a different exit address for each destination. A /24 is about the
+# smallest IPv4 block routed on the internet, so two addresses in one have the
+# same owner; /64 is a single IPv6 subnet.
+SAME_NETWORK_PREFIX = {4: 24, 6: 64}
+
 
 def _compare(
     answered: Mapping[str, IPv4Address | IPv6Address], silent: list[str], label: str
@@ -25,18 +31,26 @@ def _compare(
     """Pick the majority address and explain it. `answered` must not be empty.
 
     Returns (address, status, reason). On a tie, Counter keeps first-seen
-    order, so the service listed first in endpoints.py wins.
+    order, so the service listed first in endpoints.py wins. Different
+    addresses are only a disagreement if they are in different networks.
     """
     counts = Counter(answered.values())
     best_ip, _ = counts.most_common(1)[0]
 
-    if len(counts) > 1:
+    networks = {
+        ip_network((ip, SAME_NETWORK_PREFIX[ip.version]), strict=False) for ip in counts
+    }
+
+    if len(networks) > 1:
         seen = ", ".join(f"{name} saw {ip}" for name, ip in answered.items())
         status = Status.WARNING
         reason = f"{label} services disagree: {seen}"
     else:
         status = Status.OK
         reason = f"Confirmed by {', '.join(answered)}"
+        if len(counts) > 1:
+            prefix = SAME_NETWORK_PREFIX[best_ip.version]
+            reason += f" (different addresses in one /{prefix})"
 
     if silent:
         reason += f"; no answer from {', '.join(silent)}"

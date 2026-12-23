@@ -61,6 +61,26 @@ def test_services_disagree_gives_a_warning() -> None:
     assert "ident.me saw 198.51.100.7" in result.reason
 
 
+@pytest.mark.parametrize(
+    ("other", "status"),
+    [
+        ("203.0.113.200", Status.OK),  # same /24
+        ("203.0.112.24", Status.WARNING),  # the /24 next door
+    ],
+)
+@respx.mock
+def test_only_a_different_slash_24_is_a_disagreement(
+    other: str, status: Status
+) -> None:
+    respx.get(IPIFY.url).respond(text="203.0.113.24")
+    respx.get(IDENT_ME.url).respond(text=other)
+
+    result = run_check()
+
+    assert result.status is status
+    assert result.value == "203.0.113.24"
+
+
 @respx.mock
 def test_majority_wins_when_services_disagree() -> None:
     third = Endpoint(name="third", url="https://third.example.com")

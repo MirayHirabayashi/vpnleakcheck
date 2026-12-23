@@ -150,3 +150,23 @@ def test_services_disagree_gives_a_warning() -> None:
     assert result.value == HOME_IPV6
     assert f"ipify saw {HOME_IPV6}" in result.reason
     assert f"ident.me saw {other}" in result.reason
+
+
+@pytest.mark.parametrize(
+    ("other", "status"),
+    [
+        ("2a02:8109:b6c0:1d00:ffff::1", Status.OK),  # same /64
+        ("2a02:8109:b6c0:1d01::42", Status.WARNING),  # the /64 next door
+    ],
+)
+@respx.mock
+def test_only_a_different_slash_64_is_a_disagreement(
+    other: str, status: Status
+) -> None:
+    mock(IPIFY, HOME_IPV6)
+    mock(IDENT_ME, other)
+
+    result = run_check()
+
+    assert result.status is status
+    assert result.value == HOME_IPV6
