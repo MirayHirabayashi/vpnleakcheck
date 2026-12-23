@@ -1,8 +1,9 @@
 """Tests for the VPN interface check.
 
 Fake `stats` and `addrs` functions stand in for psutil, shaped like its
-`net_if_stats()` and `net_if_addrs()` answers. The macOS fakes copy a real Mac
-with no VPN running: six `utun`s up, each with only an `fe80::` address.
+`net_if_stats()` and `net_if_addrs()` answers. The macOS fakes are shaped like a
+Mac with no VPN running: six `utun`s up, each with only an `fe80::` address.
+All addresses are made up.
 """
 
 import socket
@@ -34,17 +35,14 @@ MAC_NO_VPN = {
     "en0": (
         True,
         [
-            v4("10.48.79.161"),
-            addr(AF_LINK, "92:00:50:7d:e3:bb"),
-            v6("fe80::4d1:969a:3c5f:40dc%en0"),
-            v6("2610:130:110:27:1cf2:e42a:2779:450b"),
+            v4("192.168.1.10"),
+            addr(AF_LINK, "02:00:00:00:00:01"),
+            v6("fe80::10%en0"),
+            v6("2001:db8::10"),
         ],
     ),
     "gif0": (False, []),
-    **{
-        f"utun{i}": (True, [v6(f"fe80::a1ca:62bd:f6d:6e1{i}%utun{i}")])
-        for i in range(6)
-    },
+    **{f"utun{i}": (True, [v6(f"fe80::10{i}%utun{i}")]) for i in range(6)},
 }
 
 
