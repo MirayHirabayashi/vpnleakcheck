@@ -20,7 +20,7 @@ plain DNS straight to it.
   which forwards the query, so the answer still shows the real resolver.
 """
 
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv6Address
 from typing import Any, Protocol
 
 import dns.asyncresolver
@@ -60,7 +60,7 @@ async def check_dns(
 ) -> CheckResult:
     """Find the address of the resolver answering our DNS lookups.
 
-    `ok`: found it; `value` is the resolver's public IPv4.
+    `ok`: found it; `value` is the resolver's public address.
     `warning`: the answer was a private or made-up address, so the network is
     tampering with DNS (often a captive portal or a DNS filter).
     `unavailable`: the lookup failed, so we can't tell.
@@ -69,10 +69,7 @@ async def check_dns(
     setting covers the whole run.
     """
     try:
-        answer = await resolver.resolve(name, "A")
-        # Akamai answers with one A record; if there were more, the first is
-        # as good as any.
-        address = IPv4Address(next(iter(answer)).address)
+        address = await _ask_who(resolver, name)
     except dns.resolver.NXDOMAIN:
         return _unavailable(
             f"The resolver says {name} doesn't exist; it may be filtering this lookup"
@@ -90,13 +87,12 @@ async def check_dns(
     except (
         dns.exception.DNSException,
         OSError,
-        StopIteration,
         AttributeError,
         ValueError,
     ):
         # Anything else: another dnspython error, a socket error, an empty
-        # answer (StopIteration), a record with no address (AttributeError),
-        # or an address that isn't IPv4 (ValueError).
+        # answer or a record with no address (AttributeError), or an address
+        # of the wrong family (ValueError).
         return _unavailable(f"The DNS lookup for {name} failed")
 
     if not address.is_global:
@@ -119,6 +115,25 @@ async def check_dns(
         value=str(address),
         reason=f"DNS lookups are answered by the resolver at {address}",
     )
+
+
+async def _ask_who(resolver: AsyncResolver, name: str) -> IPv4Address | IPv6Address:
+    """The resolver's address, from the A record or else the AAAA record.
+
+    The name's server answers with the address the query came from. A resolver
+    that reaches it over IPv6 therefore has no A record to give (NoAnswer), only
+    AAAA; seen with a school VPN's resolver.
+    """
+    family: type[IPv4Address] | type[IPv6Address] = IPv4Address
+    try:
+        answer = await resolver.resolve(name, "A")
+    except dns.resolver.NoAnswer:
+        family = IPv6Address
+        answer = await resolver.resolve(name, "AAAA")
+    # One record is the norm; if there were more, the first is as good as any.
+    # The None default matters: a StopIteration raised inside a coroutine turns
+    # into a RuntimeError. An empty answer gives AttributeError instead.
+    return family(next(iter(answer), None).address)
 
 
 def _unavailable(reason: str) -> CheckResult:

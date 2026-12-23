@@ -44,6 +44,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.4a Fix: a deadline per RIPEstat request, so a slow country call keeps the ASN
 - [x] M5.4b Fix: IP services that answer from the same /24 (IPv6 /64) agree
 - [x] M5.4c Fix: a public resolver in the VPN's network is safe when no configured resolver is on the LAN
+- [x] M5.4d Fix: DNS check falls back to AAAA when the resolver has no A record
 - [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
 
 ### M6 Baseline and history
@@ -190,6 +191,8 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Same network is agreement (M5.4b):** different answers in one /24 (IPv6 /64) are `ok`, noted in `reason`; WARP gives each destination its own exit address. Chosen over comparing owners (extra lookups, bigger change); a VPN whose exits span blocks still reads as a disagreement.
 
 - **Public DNS behind the VPN (M5.4c):** `decide(results, resolvers)` accepts a `public-dns` resolver only if it shares the IPv4's ASN and every configured resolver is loopback or on a detected tunnel (none known = no). WARP can now be PROTECTED; a router (`tunnel_only` test) still can't. Chosen over plain same-ASN (a router forwarding to 1.1.1.1 would read PROTECTED) and always UNCERTAIN. Known gap: a local forwarder that sends queries outside the tunnel. Replaces the public-dns rule in "public-dns" above.
+
+- **AAAA fallback (M5.4d):** `check_dns` asks A, then AAAA on `NoAnswer` only. A resolver that reaches Akamai over IPv6 (seen on a school VPN) has no A answer. Replaces "`whoami.akamai.net` A only" and "global IPv4 answer" above.
 
 ### Security hardening (M5.2c)
 

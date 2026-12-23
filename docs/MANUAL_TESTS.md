@@ -14,6 +14,7 @@ The VPN used is Cloudflare WARP, on macOS.
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
 | 6 | Same network, logged in, VPN on | PROTECTED (0) | | | |
 | 7 | Wi-Fi off, VPN off | UNCERTAIN (2) | | | |
+| 8 | Home, school VPN on (split tunnel) | NOT PROTECTED (1) | UNCERTAIN (2) | 2026-12-23 | `utun6` found, but the public IPv4 is still the home ISP's. See findings 1, 3 and 6 |
 
 ## Findings
 
@@ -29,3 +30,6 @@ The VPN used is Cloudflare WARP, on macOS.
    AS13335, 3 runs of 3), so the check reports a disagreement. Fixed (M5.4b).
 5. Under WARP the DNS resolver is Cloudflare (`public-dns`), which is always
    UNCERTAIN, even when the IPv4 is in the same network. Fixed (M5.4c).
+6. The school VPN's resolver reaches name servers over IPv6, so
+   `whoami.akamai.net` has no A record and only AAAA answers. The DNS check asks
+   for A only and reports `unavailable`. Fixed (M5.4d).

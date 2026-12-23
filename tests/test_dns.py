@@ -67,8 +67,48 @@ def test_asks_for_the_whoami_a_record() -> None:
 
     run_check(resolver)
 
-    # A only: Akamai answers AAAA with NXDOMAIN.
+    # An A answer is enough: AAAA is not asked.
     assert resolver.asked == [("whoami.akamai.net", "A")]
+
+
+class Ipv6OnlyResolver(FakeResolver):
+    """Has no A record for the name, only the AAAA `answer`."""
+
+    async def resolve(self, qname: str, rdtype: str) -> object:
+        if rdtype == "A":
+            self.asked.append((qname, rdtype))
+            raise dns.resolver.NoAnswer
+        return await super().resolve(qname, rdtype)
+
+
+def aaaa(address: str) -> dns.rrset.RRset:
+    return dns.rrset.from_text(DNS_WHOAMI_NAME + ".", 15, "IN", "AAAA", address)
+
+
+@pytest.mark.parametrize(
+    ("address", "status"),
+    [
+        ("2001:4860:4860::8888", Status.OK),
+        ("fd00::53", Status.WARNING),  # private: made up by the network
+    ],
+)
+def test_no_a_record_falls_back_to_aaaa(address: str, status: Status) -> None:
+    resolver = Ipv6OnlyResolver(aaaa(address))
+
+    result = run_check(resolver)
+
+    assert result.status == status
+    assert result.value == address
+    assert [rdtype for _, rdtype in resolver.asked] == ["A", "AAAA"]
+
+
+def test_failed_aaaa_fallback_is_unavailable() -> None:
+    error = dns.resolver.LifetimeTimeout(timeout=5.0, errors=[])
+
+    result = run_check(Ipv6OnlyResolver(error))
+
+    assert result.status == Status.UNAVAILABLE
+    assert "in time" in result.reason
 
 
 def test_several_records_first_wins() -> None:

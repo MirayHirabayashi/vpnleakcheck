@@ -101,8 +101,9 @@ CAPTIVE_PORTAL_ENDPOINT = Endpoint(
 # address, and not a forwarder such as the home router in between).
 #
 # Verified 2026-11-21 with dig: the A query answered the resolver's IPv4 with
-# a 15 s TTL; AAAA gives NXDOMAIN, so ask for A only. Free, no key, no terms
-# beyond being an openly used Akamai diagnostic name. Rejected Google's
+# a 15 s TTL. A resolver that reaches Akamai over IPv6 gets no A record, only
+# AAAA (seen 2026-12-23), so the check falls back to AAAA. Free, no key, no
+# terms beyond being an openly used Akamai diagnostic name. Rejected Google's
 # o-o.myaddr.l.google.com TXT as a second source: the resolver on the test
 # network answered NXDOMAIN for it.
 DNS_WHOAMI_NAME = "whoami.akamai.net"
