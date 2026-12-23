@@ -25,7 +25,7 @@ I want to understand every part of this project, so we go step by step.
 - After the change: walk me through the code briefly (the parts that aren't obvious) and give me the exact command to run it or test it myself.
 - When I ask to change something, explain what the change affects before you make it.
 - If I ask "why", answer the question before writing any more code.
-- At the end of each step, update docs/PROGRESS.md: tick the step, set the current step, record any decision in Decisions, and add a line to "Notes for my LinkedIn posts" if we covered a concept worth writing about. Then suggest a commit message.
+- At the end of each step, update docs/PROGRESS.md: tick the step, set the current step, record any decision in Decisions (under its milestone subheading, starting with a short bold label), and add a line to docs/PORTFOLIO_NOTES.md if we covered a concept worth writing about. Then suggest a commit message.
 
 ## Code rules
 
