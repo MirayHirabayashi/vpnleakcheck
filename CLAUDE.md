@@ -43,6 +43,12 @@ I want to understand every part of this project, so we go step by step.
 - No telemetry. Store data only in `~/.config/vpnleakcheck/` and `~/.local/share/vpnleakcheck/`.
 - Store only the first 64 bits of an IPv6 address in a baseline.
 
+## Public repo
+
+- This repo is public. Never commit real network data: IP or MAC addresses, SSIDs, hostnames, ISP or school network names, or home folder paths.
+- When a test or doc is based on real command output, replace every such value with a made-up one before writing it to a file.
+- Before suggesting a commit, check the diff for these and say that you did.
+
 ## Platform notes
 
 - macOS first, Linux second. Flag any command or API that behaves differently between the two.
