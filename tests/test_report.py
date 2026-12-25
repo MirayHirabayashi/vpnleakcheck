@@ -53,9 +53,10 @@ def render(
     results: list[CheckResult],
     verdict: VerdictResult,
     resolvers: tuple[ConfiguredResolver, ...] = (),
+    width: int = 120,
 ) -> str:
     out = io.StringIO()
-    console = Console(file=out, width=120, color_system=None, highlight=False)
+    console = Console(file=out, width=width, color_system=None, highlight=False)
     render_report(console, results, verdict, resolvers)
     return out.getvalue()
 
@@ -69,6 +70,12 @@ def row(output: str, label: str) -> str:
     """The one line of `output` that starts with `label`."""
     (line,) = [ln for ln in output.splitlines() if ln.strip().startswith(label)]
     return line
+
+
+def note(output: str, label: str) -> str:
+    """The line under the row that starts with `label`."""
+    lines = output.splitlines()
+    return lines[lines.index(row(output, label)) + 1].strip()
 
 
 # --- Lookup tables --------------------------------------------------------
@@ -185,7 +192,7 @@ def test_leak_reason_marks_its_row_leak_with_a_note() -> None:
 
     dns_row = row(output, "DNS resolver")
     assert "LEAK" in dns_row
-    assert "internet provider's resolver" in dns_row
+    assert "internet provider's resolver" in note(output, "DNS resolver")
     assert "LEAK" not in row(output, "Public IPv4")
 
 
@@ -195,7 +202,7 @@ def test_doubt_reason_marks_its_row_check() -> None:
     )
 
     assert "check" in row(output, "DNS resolver")
-    assert "public DNS" in row(output, "DNS resolver")
+    assert "public DNS" in note(output, "DNS resolver")
 
 
 def test_unavailable_check_shows_dash_and_the_verdict_note() -> None:
@@ -208,7 +215,7 @@ def test_unavailable_check_shows_dash_and_the_verdict_note() -> None:
     dns_row = row(output, "DNS resolver")
     assert " - " in dns_row
     assert "unavailable" in dns_row
-    assert "resolver lookup failed" in dns_row
+    assert "resolver lookup failed" in note(output, "DNS resolver")
 
 
 def test_failed_check_without_a_verdict_reason_shows_its_own_reason() -> None:
@@ -217,7 +224,7 @@ def test_failed_check_without_a_verdict_reason_shows_its_own_reason() -> None:
     )
     output = render(replace("captive_portal", portal), VerdictResult(Verdict.PROTECTED))
 
-    assert "Couldn't reach the probe" in row(output, "Wi-Fi login")
+    assert note(output, "Wi-Fi login") == "Couldn't reach the probe"
 
 
 def test_check_missing_from_results_shows_as_unavailable() -> None:
@@ -236,7 +243,7 @@ def test_note_reason_adds_text_but_keeps_row_ok() -> None:
 
     line = row(output, "VPN interface")
     assert "none up" in line
-    assert "router VPN" in line
+    assert "router VPN" in note(output, "VPN interface")
     assert " ok " in line
 
 
@@ -252,6 +259,20 @@ def test_portal_row_shows_login_url_and_others_are_not_trusted() -> None:
     assert "http://login.hotel.example/" in row(output, "Wi-Fi login")
     assert "not trusted" in row(output, "Public IPv4")
     assert "not trusted" not in row(output, "Wi-Fi login")
+
+
+@pytest.mark.parametrize("width", [40, 60, 80])
+def test_narrow_terminal_keeps_the_badge_and_the_whole_note(width: int) -> None:
+    output = render(
+        PROTECTED_RUN,
+        VerdictResult(Verdict.LEAKING, (Reason.DNS_RESOLVER_ISP,)),
+        width=width,
+    )
+
+    assert row(output, "DNS resolver").rstrip().endswith("LEAK")
+    # The note may wrap, so compare with the line breaks taken out.
+    assert REASON_TEXT[Reason.DNS_RESOLVER_ISP] in " ".join(output.split())
+    assert all(len(line) <= width for line in output.splitlines())
 
 
 # --- Configured resolvers -------------------------------------------------

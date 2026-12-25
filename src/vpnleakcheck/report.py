@@ -1,5 +1,8 @@
 """The terminal report: verdict first, one row per check, then what to do.
 
+A row is its label, value and badge. A note, when there is one, goes on its
+own line underneath, so it can't be squeezed out on a narrow terminal.
+
 Rendering only: it reads `CheckResult`s and the `VerdictResult` and decides
 nothing. A check never marks itself as a leak (an ISP resolver comes back
 `ok` with class isp/residential), so each row's badge comes from the
@@ -8,9 +11,9 @@ verdict's reason codes, mapped to the check they are about.
 
 from collections.abc import Iterable, Sequence
 
+from rich.cells import cell_len
 from rich.console import Console, RenderableType
 from rich.padding import Padding
-from rich.table import Table
 from rich.text import Text
 
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
@@ -30,8 +33,8 @@ from vpnleakcheck.verdict import (
 
 INDENT = 2  # spaces before every line of the report
 GAP = 2  # spaces between columns
-# Widest the value column gets: an IPv6 address plus a short owner name. Leaves
-# room for the badge and some note on an 80-column terminal.
+# Widest the value column gets: an IPv6 address plus a short owner name. A row
+# with a value this wide exactly fills an 80-column terminal.
 VALUE_WIDTH = 50
 
 # Rows in display order, with their labels. DNS stays last: the configured
@@ -86,7 +89,7 @@ BADGE_STYLE = {
     "unavailable": "yellow",
     "not trusted": "dim",
 }
-# Label and badge never shrink, so a long value can't hide them.
+# Label and badge never shrink: on a narrow terminal the value is cut instead.
 LABEL_WIDTH = max(len(label) for label in ROWS.values())
 BADGE_WIDTH = max(len(badge) for badge in BADGE_STYLE)
 
@@ -111,29 +114,32 @@ def render_report(
     console.print(_indent(_headline(verdict)))
     console.print()
 
-    # Label, value and badge never wrap; only the note column does, so the
-    # columns stay lined up on a narrow terminal.
-    table = Table.grid(padding=(0, GAP))
-    # The value column has a fixed maximum, so a long value (a login URL, a
-    # holder name) is cut with "…" instead of squeezing the label and badge
-    # columns, which would hide the badges.
-    table.add_column(no_wrap=True, min_width=LABEL_WIDTH)  # label
-    table.add_column(no_wrap=True, max_width=VALUE_WIDTH, overflow="ellipsis")
-    table.add_column(no_wrap=True, min_width=BADGE_WIDTH)  # badge
-    table.add_column()  # note
-    for name, label in ROWS.items():
-        check = by_name.get(name, CheckResult(name=name, status=Status.UNAVAILABLE))
-        table.add_row(
-            Text(label),
-            Text(_value_text(check)),
-            *_badge_and_note(check, verdict),
-        )
-    console.print(_indent(table))
+    checks = {
+        name: by_name.get(name, CheckResult(name=name, status=Status.UNAVAILABLE))
+        for name in ROWS
+    }
+    values = {name: _value_text(check) for name, check in checks.items()}
 
-    # DNS is the last row, so this lands right under it, lined up with the
-    # value column. Printed outside the table so its width can't stretch it.
+    # One width for every row, so the badges line up: the longest value, capped,
+    # and never so wide that the badge would fall off the screen.
+    value_column = INDENT + LABEL_WIDTH + GAP  # where values and notes start
+    room = console.width - value_column - GAP - BADGE_WIDTH
+    longest = max(cell_len(value) for value in values.values())
+    value_width = max(1, min(longest, VALUE_WIDTH, room))
+
+    for name, label in ROWS.items():
+        badge, note = _badge_and_note(checks[name], verdict)
+        value = Text(values[name])
+        value.truncate(value_width, overflow="ellipsis", pad=True)
+        space = " " * GAP
+        line = Text.assemble(label.ljust(LABEL_WIDTH), space, value, space, badge)
+        console.print(_indent(line))
+        if note.plain:
+            # Wraps if it has to, staying lined up under the value.
+            console.print(_indent(note, value_column))
+
+    # DNS is the last row, so this lands under it, lined up with its value.
     if resolvers:
-        value_column = INDENT + max(len(label) for label in ROWS.values()) + GAP
         console.print(_indent(_resolvers_line(resolvers), value_column))
 
     fix = _fix(verdict)

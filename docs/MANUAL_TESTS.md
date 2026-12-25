@@ -12,15 +12,17 @@ The VPN used is Cloudflare WARP, on macOS.
 | 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | UNCERTAIN (2) | 2026-12-23 | `tunnel_only`. A real leak: the resolver is the home ISP's. Should read LEAKING once finding 1 is fixed (M5.5), then rerun |
 | 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
-| 6 | Same network, logged in, VPN on | PROTECTED (0) | | | |
+| 6 | Airport, logged in, VPN on | PROTECTED (0) | PROTECTED (0) | 2026-12-25 | `utun8` found, loopback resolvers, no IPv6 outside the tunnel. First real PROTECTED run; confirms the M5.4c fix (public resolver behind the VPN) |
 | 7 | Wi-Fi off, VPN off | UNCERTAIN (2) | | | |
 | 8 | Home, school VPN on (split tunnel) | NOT PROTECTED (1) | UNCERTAIN (2) | 2026-12-23 | `utun6` found, but the public IPv4 is still the home ISP's. See findings 1, 3 and 6 |
+| 9 | Airport, logged in, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-25 | Every owner lookup answered. The ISP and the resolver's owner are classed `unknown`, which doesn't change the verdict with no tunnel up |
 
 ## Findings
 
 1. The home ISP is classed `unknown`, so a DNS leak to its resolver would read as
    UNCERTAIN instead of LEAKING. Open.
-2. At 75 columns the report's notes disappear. Open.
+2. At 80 columns and below the report's notes disappear. Fixed (M5.4e): each
+   note has its own line.
 3. Owner lookups fail often: 6 of 10 in five runs with the VPN off, and the row
    still shows `ok`. Likely cause: one deadline covers both RIPEstat calls, so a
    slow country call (10.7 s seen) throws away an ASN that already arrived.
