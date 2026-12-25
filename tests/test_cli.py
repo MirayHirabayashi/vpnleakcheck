@@ -9,11 +9,13 @@ import json
 import sys
 from dataclasses import replace
 from importlib.metadata import version
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from vpnleakcheck import cli
+from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.cli import app, entry
 from vpnleakcheck.result import CheckResult, Status
 from vpnleakcheck.run import RunResult
@@ -35,7 +37,7 @@ def fake_run(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Replace the real run; returns the list of timeouts it was called with."""
     calls: list[float] = []
 
-    def fake(timeout: float) -> RunResult:
+    def fake(timeout: float, providers: Providers) -> RunResult:
         calls.append(timeout)
         return OFFLINE
 
@@ -106,7 +108,7 @@ def test_exit_code_follows_the_verdict(
     monkeypatch: pytest.MonkeyPatch, verdict: Verdict, code: int, args: list[str]
 ) -> None:
     outcome = replace(OFFLINE, verdict=VerdictResult(verdict))
-    monkeypatch.setattr(cli, "run", lambda timeout: outcome)
+    monkeypatch.setattr(cli, "run", lambda timeout, providers: outcome)
 
     result = runner.invoke(app, args)
 
@@ -117,6 +119,19 @@ def test_json_prints_only_json(fake_run: list[float]) -> None:
     result = runner.invoke(app, ["--json"])
 
     assert json.loads(result.output)["verdict"] == "UNCERTAIN"
+
+
+def test_broken_user_file_warns_and_still_runs(
+    fake_run: list[float], user_config: Path
+) -> None:
+    (user_config / "known_providers.json").write_text("{", encoding="utf-8")
+
+    result = runner.invoke(app, ["--json"])
+
+    assert result.exit_code == 2
+    assert "Warning: ignoring" in result.stderr
+    # stdout is still only JSON.
+    assert json.loads(result.stdout)["verdict"] == "UNCERTAIN"
 
 
 def run_entry(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
@@ -152,7 +167,7 @@ def test_usage_error_exits_three(
 def test_crash_exits_three(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def broken(timeout: float) -> RunResult:
+    def broken(timeout: float, providers: Providers) -> RunResult:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(cli, "run", broken)

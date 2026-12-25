@@ -147,6 +147,10 @@ KEYWORD_PRECEDENCE = (
     Classification.VPN_HOSTING,
 )
 
+# The only top-level keys a rules file may have. A misspelt "asns" must fail,
+# not load as a file with no rules.
+_FILE_KEYS = {"about", "verified", "asns", "keywords"}
+
 DEFAULT_PROVIDERS_FILE = files("vpnleakcheck") / "data" / "known_providers.json"
 
 
@@ -176,6 +180,12 @@ def load_providers(source: Traversable | Path) -> Providers:
     raw = json.loads(source.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("known_providers.json must be a JSON object")
+    if extra := sorted(set(raw) - _FILE_KEYS):
+        raise ValueError(f"Unknown key {extra[0]!r}")
+    if not isinstance(raw.get("asns", []), list):
+        raise ValueError("'asns' must be a list")
+    if not isinstance(raw.get("keywords", {}), dict):
+        raise ValueError("'keywords' must be an object")
 
     asns: dict[int, Classification] = {}
     for entry in raw.get("asns", []):
@@ -208,6 +218,22 @@ def load_providers(source: Traversable | Path) -> Providers:
             keywords[cls] = _keyword_pattern([word.strip() for word in words])
 
     return Providers(asns=asns, keywords=keywords)
+
+
+def merge_providers(base: Providers, extra: Providers) -> Providers:
+    """Layer `extra` over `base`.
+
+    An ASN listed in both takes the class from `extra`. Keywords are added:
+    each class matches the words of both.
+    """
+    keywords = dict(base.keywords)
+    for cls, pattern in extra.keywords.items():
+        if cls in keywords:
+            pattern = re.compile(
+                f"{keywords[cls].pattern}|{pattern.pattern}", re.IGNORECASE
+            )
+        keywords[cls] = pattern
+    return Providers(asns={**base.asns, **extra.asns}, keywords=keywords)
 
 
 @cache

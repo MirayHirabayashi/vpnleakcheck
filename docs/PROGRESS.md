@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.4 (in progress; scenario 1 done, M5.5 comes before scenario 3)
+**Current step:** M5.5b (M5.5a done; M5.4 paused, scenario 3 is ready to rerun)
 
 ## Milestones
 
@@ -45,7 +45,9 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.4b Fix: IP services that answer from the same /24 (IPv6 /64) agree
 - [x] M5.4c Fix: a public resolver in the VPN's network is safe when no configured resolver is on the LAN
 - [x] M5.4d Fix: DNS check falls back to AAAA when the resolver has no A record
-- [ ] M5.5 User config overrides in `~/.config/vpnleakcheck/`: endpoints and `known_providers.json`, merged over the built-in defaults; a broken file gives a warning, never a crash
+- [x] M5.4e Fix: each report note goes on its own line, so narrow terminals keep it
+- [x] M5.5a User `known_providers.json` in `~/.config/vpnleakcheck/`, merged over the built-in rules; a broken file gives a warning, never a crash
+- [ ] M5.5b User endpoint overrides in the same folder: IPv4 and IPv6 service lists (`https` only), portal probe URL, DNS who's-asking name
 
 ### M6 Baseline and history
 - [ ] M6.1 `baseline` save / show / clear, named baselines, VPN-up refusal. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
@@ -194,6 +196,12 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 
 - **AAAA fallback (M5.4d):** `check_dns` asks A, then AAAA on `NoAnswer` only. A resolver that reaches Akamai over IPv6 (seen on a school VPN) has no A answer. Replaces "`whoami.akamai.net` A only" and "global IPv4 answer" above.
 
+- **M5.5 split (M5.5a):** providers first (unblocks manual scenario 3), endpoints in M5.5b. One JSON file per concern in `~/.config/vpnleakcheck/`.
+- **Overridable endpoints (M5.5b):** IPv4/IPv6 lists, portal probe URL and who's-asking name; a given list replaces the built-in one. IP services must be `https`. RIPEstat stays fixed, since the parsing is specific to it.
+- **Broken user file:** any mistake ignores the whole file and warns on stderr. Chosen over skipping bad entries: simpler, and nothing is dropped silently. Unknown top-level keys count as mistakes, so a misspelt `asns` can't load as an empty file.
+- **Provider merge (M5.5a):** user ASNs override built-in ones; user keywords are added. `config.py` loads the file, the CLI passes the rules through `run()` to `run_checks()`. An autouse fixture in `tests/conftest.py` gives every test an empty `HOME`.
+- **Notes under the row (M5.4e):** a note goes on its own line under its row, at any width. At 80 columns the note column vanished and LEAK had no explanation. Chosen over two layouts by width and over cutting owner names harder. Rows are now built as single `Text` lines (no `Table`); the value is cut to whatever leaves room for the badge. Replaces the column layout in "Layout" and "Report columns (M5.2c)".
+
 ### Security hardening (M5.2c)
 
 - **Security review (2026-12-18, before M6):** base is sound (read-only, no sudo, TLS verified, redirects off, IPs validated, private IPs never sent out, no shell, Rich `Text` blocks markup injection, CI SHA-pinned, read-only token). Three fixes go in their own step, M5.2c, right after M5.2b, because they affect the M5.4 real-network test. A full security milestone was rejected as too big for the work; M6 security rules are written into the M6.1/M6.3 lines instead.
@@ -211,7 +219,6 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 
 Resolve each one before (or during) the step in brackets.
 
-- [M5.4] Report layout on narrow terminals: at 80 columns the note column is squeezed (one word per line when the value is long), and below about 75 columns the badges drop off. Decide during the manual test whether to move notes to their own line under the row, or shorten owner names in the value column.
 - [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.

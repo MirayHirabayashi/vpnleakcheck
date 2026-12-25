@@ -16,6 +16,7 @@ import httpx
 import respx
 
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
+from vpnleakcheck.config import load_user_providers
 from vpnleakcheck.endpoints import (
     CAPTIVE_PORTAL_ENDPOINT,
     IPV4_ENDPOINTS,
@@ -271,3 +272,31 @@ def test_slow_owner_lookup_keeps_the_ip() -> None:
     assert ipv4.status == Status.OK
     assert ipv4.value == VPN_IP
     assert ipv4.owner == Owner(org=None, asn=None, country="NL")
+
+
+@respx.mock
+def test_user_rules_turn_an_unknown_resolver_into_a_leak(user_config: Path) -> None:
+    home_resolver = "73.15.20.53"
+    mock_network(
+        VPN_IP,
+        {VPN_IP: M247, home_resolver: (64500, "EXAMPLENET - Example Home")},
+    )
+    (user_config / "known_providers.json").write_text(
+        '{"asns": [{"asn": 64500, "class": "isp/residential"}]}', encoding="utf-8"
+    )
+    providers, _ = load_user_providers()
+
+    async def go() -> RunResult:
+        async with httpx.AsyncClient() as client:
+            return await run_checks(
+                client,
+                FakeResolver(home_resolver),
+                providers=providers,
+                interfaces=lambda: TUNNEL_UP,
+                configured=lambda: CONFIGURED,
+            )
+
+    outcome = asyncio.run(go())
+
+    assert by_name(outcome)["dns"].classification == Classification.ISP_RESIDENTIAL
+    assert outcome.verdict.verdict == Verdict.LEAKING

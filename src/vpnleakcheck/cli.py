@@ -9,6 +9,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
+from vpnleakcheck.config import load_user_providers
 from vpnleakcheck.json_output import to_json
 from vpnleakcheck.report import render_report
 from vpnleakcheck.run import DEFAULT_TIMEOUT, run
@@ -59,9 +60,14 @@ def main(
     ] = False,
 ) -> None:
     """Check whether your VPN is protecting you on the current network."""
+    providers, warning = load_user_providers()
+    if warning:
+        # stderr, so --json output stays valid JSON.
+        typer.echo(f"Warning: {warning}", err=True)
+
     if as_json:
         # No spinner and no Rich: stdout holds the JSON and nothing else.
-        outcome = run(timeout)
+        outcome = run(timeout, providers)
         typer.echo(
             to_json(
                 outcome.results,
@@ -77,7 +83,7 @@ def main(
         # The spinner disappears when the block ends. On a non-terminal (a
         # pipe, a test) Rich shows nothing.
         with console.status("Checking your connection..."):
-            outcome = run(timeout)
+            outcome = run(timeout, providers)
         render_report(console, outcome.results, outcome.verdict, outcome.resolvers)
     raise typer.Exit(EXIT_CODES[outcome.verdict.verdict])
 

@@ -10,6 +10,19 @@ No browser tabs, no leak-test websites, no account. Just run it and get an answe
 
 > 🚧 **Work in progress.** This project is being built in public. Follow along as it comes together.
 
+## Your own provider rules
+
+If your ISP or VPN provider is classed `unknown`, name it in `~/.config/vpnleakcheck/known_providers.json`. Find its AS number in the `asn` field of `vpnleakcheck --json`.
+
+```json
+{
+  "asns": [{"asn": 64500, "class": "isp/residential", "name": "Example Home ISP"}],
+  "keywords": {"vpn/hosting": ["examplevpn"]}
+}
+```
+
+The classes are `vpn/hosting`, `isp/residential`, `mobile` and `public-dns` (`public-dns` works with `asns` only). Your AS numbers override the built-in ones, and your keywords are added to the built-in ones. If the file has a mistake, the whole file is ignored and you get a warning.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.

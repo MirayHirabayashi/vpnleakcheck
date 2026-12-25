@@ -22,7 +22,7 @@ from vpnleakcheck.checks.dns import (
     make_system_resolver,
 )
 from vpnleakcheck.checks.interfaces import check_interfaces
-from vpnleakcheck.checks.ownership import classify, lookup_owner
+from vpnleakcheck.checks.ownership import Providers, classify, lookup_owner
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK, check_ipv4, check_ipv6
 from vpnleakcheck.checks.resolvers import ConfiguredResolver, get_configured_resolvers
 from vpnleakcheck.result import CheckResult, Status
@@ -65,6 +65,7 @@ async def _with_owner(
     name: str,
     check: Awaitable[CheckResult],
     seconds: float,
+    providers: Providers | None,
 ) -> CheckResult:
     """Run `check`, then add the owner and class of the IP it found.
 
@@ -83,7 +84,7 @@ async def _with_owner(
     owner = await lookup_owner(client, result.value, seconds)
     if owner is None:
         return result
-    return replace(result, owner=owner, classification=classify(owner))
+    return replace(result, owner=owner, classification=classify(owner, providers))
 
 
 async def run_checks(
@@ -91,6 +92,7 @@ async def run_checks(
     resolver: AsyncResolver,
     *,
     timeout: float = DEFAULT_TIMEOUT,
+    providers: Providers | None = None,
     interfaces: Callable[[], CheckResult] = check_interfaces,
     configured: Callable[[], list[ConfiguredResolver]] = get_configured_resolvers,
 ) -> RunResult:
@@ -98,7 +100,8 @@ async def run_checks(
 
     No stage (a check, or an owner lookup) waits longer than `timeout`
     seconds, so the run ends within about twice that. The caller owns `client`
-    and `resolver`. `interfaces` and `configured` exist so tests can pass
+    and `resolver`. `providers` are the classification rules (None: the
+    built-in ones). `interfaces` and `configured` exist so tests can pass
     fakes.
     """
     # Reading local interfaces is instant, so it runs directly.
@@ -108,9 +111,9 @@ async def run_checks(
     # within RIPEstat's limit of 8 parallel requests per IP.
     portal, ipv4, ipv6, dns, resolvers = await asyncio.gather(
         _within(CAPTIVE_PORTAL_CHECK, check_captive_portal(client), timeout),
-        _with_owner(client, IPV4_CHECK, check_ipv4(client), timeout),
-        _with_owner(client, IPV6_CHECK, check_ipv6(client), timeout),
-        _with_owner(client, DNS_CHECK, check_dns(resolver), timeout),
+        _with_owner(client, IPV4_CHECK, check_ipv4(client), timeout, providers),
+        _with_owner(client, IPV6_CHECK, check_ipv6(client), timeout, providers),
+        _with_owner(client, DNS_CHECK, check_dns(resolver), timeout, providers),
         # Runs a command (scutil / resolvectl), which blocks: give it a thread
         # so the network checks keep going meanwhile. No deadline here: a
         # thread can't be cancelled, so the command has its own 5 s limit.
@@ -125,7 +128,7 @@ async def run_checks(
     )
 
 
-def run(timeout: float) -> RunResult:
+def run(timeout: float, providers: Providers) -> RunResult:
     """Run every check with real network access. Called by the CLI."""
 
     async def go() -> RunResult:
@@ -133,7 +136,10 @@ def run(timeout: float) -> RunResult:
         # we measure the direct route the browser and the DNS check use.
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             return await run_checks(
-                client, make_system_resolver(timeout), timeout=timeout
+                client,
+                make_system_resolver(timeout),
+                timeout=timeout,
+                providers=providers,
             )
 
     return asyncio.run(go())
