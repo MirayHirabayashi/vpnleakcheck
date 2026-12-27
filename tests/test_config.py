@@ -1,4 +1,4 @@
-"""Tests for the user's override file. All ASNs and names are made up."""
+"""Tests for the user's override files. All ASNs, names and hosts are made up."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from vpnleakcheck.checks.ownership import classify, default_providers
-from vpnleakcheck.config import load_user_providers
+from vpnleakcheck.config import load_user_endpoints, load_user_providers
+from vpnleakcheck.endpoints import Endpoint, Endpoints
 from vpnleakcheck.result import Classification, Owner
 
 DOC_ASN = 64500  # reserved for documentation
@@ -87,3 +88,75 @@ def test_unreadable_file_gives_a_warning(user_config: Path) -> None:
 
     assert rules == default_providers()
     assert warning is not None
+
+
+# ------------------------------------------------------------ endpoints.json
+
+ONE = {"name": "one", "url": "https://ip.example.com"}
+TWO = {"name": "two", "url": "https://ip.example.net"}
+PROBE = {"name": "probe", "url": "http://probe.example.org/204"}
+
+
+def test_no_endpoints_file_means_built_ins() -> None:
+    assert load_user_endpoints() == (Endpoints(), None)
+
+
+def test_each_key_replaces_only_its_own_built_in(user_config: Path) -> None:
+    content = {"ipv4": [ONE, TWO], "captive_portal": PROBE}
+    (user_config / "endpoints.json").write_text(json.dumps(content), encoding="utf-8")
+
+    endpoints, warning = load_user_endpoints()
+
+    assert warning is None
+    assert endpoints == Endpoints(
+        ipv4=(Endpoint(**ONE), Endpoint(**TWO)),
+        captive_portal=Endpoint(**PROBE),
+    )
+
+
+def test_dns_name_and_ipv6_can_be_replaced(user_config: Path) -> None:
+    content = {"ipv6": [ONE, TWO], "dns_whoami_name": "who.example.com"}
+    (user_config / "endpoints.json").write_text(json.dumps(content), encoding="utf-8")
+
+    endpoints, _ = load_user_endpoints()
+
+    assert endpoints.ipv6 == (Endpoint(**ONE), Endpoint(**TWO))
+    assert endpoints.dns_whoami_name == "who.example.com"
+
+
+def url(value: str) -> dict:
+    return {"ipv4": [ONE, {"name": "two", "url": value}]}
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ([], "JSON object"),
+        ({"ip4": []}, "Unknown key"),
+        ({"ipv4": [ONE]}, "at least 2"),
+        ({"ipv4": "https://ip.example.com"}, "at least 2"),
+        ({"ipv4": [ONE, "https://ip.example.net"]}, "exactly 'name' and 'url'"),
+        ({"ipv4": [ONE, {**TWO, "name": "one"}]}, "name twice"),
+        ({"ipv4": [ONE, {**ONE, "name": "two"}]}, "host twice"),
+        ({"ipv4": [ONE, {**TWO, "name": " "}]}, "non-empty"),
+        (url("http://ip.example.net"), "https://"),
+        (url("https://"), "bad host"),
+        (url("https://" + "a" * 64 + ".example.com"), "two"),
+        (url("https://ip.example.net:99999"), "port"),
+        (url("https://ip.exa mple.net"), "two"),
+        ({"captive_portal": ONE}, "http://"),
+        ({"dns_whoami_name": "https://who.example.com"}, "DNS name"),
+        ({"dns_whoami_name": 5}, "DNS name"),
+    ],
+)
+def test_broken_endpoints_file_gives_built_ins_and_a_warning(
+    user_config: Path, content: object, problem: str
+) -> None:
+    (user_config / "endpoints.json").write_text(json.dumps(content), encoding="utf-8")
+
+    endpoints, warning = load_user_endpoints()
+
+    assert endpoints == Endpoints()
+    assert warning is not None
+    assert "endpoints.json" in warning
+    assert problem.lower() in warning.lower()

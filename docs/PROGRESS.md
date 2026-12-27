@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.5b (M5.5a done; M5.4 paused, scenario 3 is ready to rerun)
+**Current step:** M5.4 (M5.5 done; resume at manual scenario 3)
 
 ## Milestones
 
@@ -47,7 +47,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.4d Fix: DNS check falls back to AAAA when the resolver has no A record
 - [x] M5.4e Fix: each report note goes on its own line, so narrow terminals keep it
 - [x] M5.5a User `known_providers.json` in `~/.config/vpnleakcheck/`, merged over the built-in rules; a broken file gives a warning, never a crash
-- [ ] M5.5b User endpoint overrides in the same folder: IPv4 and IPv6 service lists (`https` only), portal probe URL, DNS who's-asking name
+- [x] M5.5b User endpoint overrides in the same folder: IPv4 and IPv6 service lists (`https` only), portal probe URL, DNS who's-asking name
 
 ### M6 Baseline and history
 - [ ] M6.1 `baseline` save / show / clear, named baselines, VPN-up refusal. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
@@ -201,6 +201,9 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Broken user file:** any mistake ignores the whole file and warns on stderr. Chosen over skipping bad entries: simpler, and nothing is dropped silently. Unknown top-level keys count as mistakes, so a misspelt `asns` can't load as an empty file.
 - **Provider merge (M5.5a):** user ASNs override built-in ones; user keywords are added. `config.py` loads the file, the CLI passes the rules through `run()` to `run_checks()`. An autouse fixture in `tests/conftest.py` gives every test an empty `HOME`.
 - **Notes under the row (M5.4e):** a note goes on its own line under its row, at any width. At 80 columns the note column vanished and LEAK had no explanation. Chosen over two layouts by width and over cutting owner names harder. Rows are now built as single `Text` lines (no `Table`); the value is cut to whatever leaves room for the badge. Replaces the column layout in "Layout" and "Report columns (M5.2c)".
+- **Endpoint file (M5.5b):** `endpoints.json`, each service a `{name, url}` object, the same shape as in the code; chosen over bare URLs, whose names would be long hostnames. Optional `about` key for comments. The loaded `Endpoints` dataclass goes through `run()` to `run_checks()`. Replaces "built-in defaults only" in "Endpoint override".
+- **Two services minimum (M5.5b):** a user IP list needs at least two, with different names and hosts. Chosen over allowing one: for IPv6 one service's outage would read as "no route", which counts as safe. Known gap: typos in every IPv6 URL read the same way (README says to test them).
+- **URL validation (M5.5b):** each URL is also parsed with `httpx.URL` and its hostname checked at load, because a URL httpx rejects raises outside `HTTPError` and would crash a check.
 
 ### Security hardening (M5.2c)
 

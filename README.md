@@ -23,6 +23,34 @@ If your ISP or VPN provider is classed `unknown`, name it in `~/.config/vpnleakc
 
 The classes are `vpn/hosting`, `isp/residential`, `mobile` and `public-dns` (`public-dns` works with `asns` only). Your AS numbers override the built-in ones, and your keywords are added to the built-in ones. If the file has a mistake, the whole file is ignored and you get a warning.
 
+## Your own services
+
+To change which services are asked, create `~/.config/vpnleakcheck/endpoints.json`. Every key is optional.
+
+```json
+{
+  "ipv4": [
+    {"name": "one", "url": "https://ip4.example.com"},
+    {"name": "two", "url": "https://ip4.example.net"}
+  ],
+  "ipv6": [
+    {"name": "one", "url": "https://ip6.example.com"},
+    {"name": "two", "url": "https://ip6.example.net"}
+  ],
+  "captive_portal": {"name": "probe", "url": "http://probe.example.org/generate_204"},
+  "dns_whoami_name": "whoami.example.org"
+}
+```
+
+A key you give replaces the built-in value. If the file has a mistake, the whole file is ignored and you get a warning.
+
+- `ipv4` and `ipv6` need at least two services on different hosts, with `https` URLs. Each must answer with your address as plain text.
+- An `ipv6` host must have only an IPv6 (AAAA) address. **Test your URLs:** if none of them can be reached, the result is "no IPv6 route", which counts as safe, so a typo in all of them can hide an IPv6 leak.
+- `captive_portal` must use `http` and answer with an empty 204.
+- `dns_whoami_name` must be a name that answers with the address of the resolver asking.
+
+The IP ownership service (RIPEstat) can't be changed.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.

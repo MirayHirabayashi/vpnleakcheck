@@ -107,3 +107,16 @@ CAPTIVE_PORTAL_ENDPOINT = Endpoint(
 # o-o.myaddr.l.google.com TXT as a second source: the resolver on the test
 # network answered NXDOMAIN for it.
 DNS_WHOAMI_NAME = "whoami.akamai.net"
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    """The services a user can override (see config.py), built-in by default.
+
+    RIPEstat is left out on purpose: the ownership parsing only fits its answers.
+    """
+
+    ipv4: tuple[Endpoint, ...] = IPV4_ENDPOINTS
+    ipv6: tuple[Endpoint, ...] = IPV6_ENDPOINTS
+    captive_portal: Endpoint = CAPTIVE_PORTAL_ENDPOINT
+    dns_whoami_name: str = DNS_WHOAMI_NAME

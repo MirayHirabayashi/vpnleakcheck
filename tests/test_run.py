@@ -23,6 +23,8 @@ from vpnleakcheck.endpoints import (
     IPV6_ENDPOINTS,
     OWNERSHIP_ASN_ENDPOINT,
     OWNERSHIP_COUNTRY_ENDPOINT,
+    Endpoint,
+    Endpoints,
 )
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.run import RunResult, run_checks
@@ -300,3 +302,50 @@ def test_user_rules_turn_an_unknown_resolver_into_a_leak(user_config: Path) -> N
 
     assert by_name(outcome)["dns"].classification == Classification.ISP_RESIDENTIAL
     assert outcome.verdict.verdict == Verdict.LEAKING
+
+
+@respx.mock
+def test_user_endpoints_are_the_ones_asked() -> None:
+    ip_urls = ("https://ip.example.com", "https://ip.example.net")
+    for url in ip_urls:
+        respx.get(url).respond(text=VPN_IP)
+    for url in ("https://ip6.example.com", "https://ip6.example.net"):
+        respx.get(url).mock(side_effect=httpx.ConnectError("no route"))
+    probe = respx.get("http://probe.example.org/204").respond(204)
+    respx.get(OWNERSHIP_ASN_ENDPOINT.url).respond(json=ripestat_asn(*M247))
+    respx.get(OWNERSHIP_COUNTRY_ENDPOINT.url).respond(json=ripestat_country("NL"))
+    endpoints = Endpoints(
+        ipv4=tuple(Endpoint(f"v4-{i}", url) for i, url in enumerate(ip_urls)),
+        ipv6=(
+            Endpoint("v6-0", "https://ip6.example.com"),
+            Endpoint("v6-1", "https://ip6.example.net"),
+        ),
+        captive_portal=Endpoint("probe", "http://probe.example.org/204"),
+        dns_whoami_name="who.example.com",
+    )
+    asked: list[str] = []
+
+    class Recorder(FakeResolver):
+        async def resolve(self, qname: str, rdtype: str) -> object:
+            asked.append(qname)
+            return await super().resolve(qname, rdtype)
+
+    async def go() -> RunResult:
+        async with httpx.AsyncClient() as client:
+            return await run_checks(
+                client,
+                Recorder(VPN_RESOLVER),
+                endpoints=endpoints,
+                interfaces=lambda: TUNNEL_UP,
+                configured=lambda: CONFIGURED,
+            )
+
+    outcome = asyncio.run(go())
+
+    # respx fails any request to a URL not mocked above, so the built-in
+    # services were not contacted.
+    assert by_name(outcome)["ipv4"].value == VPN_IP
+    assert "v4-0" in by_name(outcome)["ipv4"].reason
+    assert probe.called
+    assert asked == ["who.example.com"]
+    assert outcome.verdict.verdict == Verdict.PROTECTED
