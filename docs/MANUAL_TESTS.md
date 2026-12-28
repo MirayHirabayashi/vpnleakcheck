@@ -13,7 +13,7 @@ The VPN used is Cloudflare WARP, on macOS.
 | 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
 | 6 | Airport, logged in, VPN on | PROTECTED (0) | PROTECTED (0) | 2026-12-25 | `utun8` found, loopback resolvers, no IPv6 outside the tunnel. First real PROTECTED run; confirms the M5.4c fix (public resolver behind the VPN) |
-| 7 | Wi-Fi off, VPN off | UNCERTAIN (2) | | | |
+| 7 | Wi-Fi off, VPN off | UNCERTAIN (2) | UNCERTAIN (2) | 2026-12-27 | No crash. Only `ipv4_unavailable` as the reason; the portal probe and DNS also `unavailable`, IPv6 `ok` (no route), no configured resolvers. Eight system `utun`s ignored. Exit code taken from the verdict, not noted on screen |
 | 8 | Home, school VPN on (split tunnel) | NOT PROTECTED (1) | UNCERTAIN (2) | 2026-12-23 | `utun6` found, but the public IPv4 is still the home ISP's. See findings 1, 3 and 6 |
 | 9 | Airport, logged in, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-25 | Every owner lookup answered. The ISP and the resolver's owner are classed `unknown`, which doesn't change the verdict with no tunnel up |
 
