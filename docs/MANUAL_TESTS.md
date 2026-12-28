@@ -9,7 +9,7 @@ The VPN used is Cloudflare WARP, on macOS.
 |---|---|---|---|---|---|
 | 1 | Home, VPN off | NOT PROTECTED (1) | NOT PROTECTED (1) | 2026-12-23 | See findings 1-3 |
 | 2 | Home, VPN on | PROTECTED (0) | UNCERTAIN (2) | 2026-12-23 | `warp+doh`. `utun6` found, no IPv6 outside the tunnel. See findings 4-5 |
-| 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | UNCERTAIN (2) | 2026-12-23 | `tunnel_only`. A real leak: the resolver is the home ISP's. Should read LEAKING once finding 1 is fixed (M5.5), then rerun |
+| 3 | Home, VPN on, DNS protection off | LEAKING (1) or UNCERTAIN (2) | LEAKING (1) | 2026-12-28 | `tunnel_only`. The resolver is the home ISP's, classed `isp/residential` by a local `known_providers.json`. The first run (2026-12-23) read UNCERTAIN, see finding 1 |
 | 4 | Phone hotspot, VPN off, then on | NOT PROTECTED (1), PROTECTED (0) | | | |
 | 5 | Café or hotel, before login | LOG IN FIRST (2) | | | |
 | 6 | Airport, logged in, VPN on | PROTECTED (0) | PROTECTED (0) | 2026-12-25 | `utun8` found, loopback resolvers, no IPv6 outside the tunnel. First real PROTECTED run; confirms the M5.4c fix (public resolver behind the VPN) |
@@ -20,7 +20,8 @@ The VPN used is Cloudflare WARP, on macOS.
 ## Findings
 
 1. The home ISP is classed `unknown`, so a DNS leak to its resolver would read as
-   UNCERTAIN instead of LEAKING. Open.
+   UNCERTAIN instead of LEAKING. Fixed (M5.5a): add the ISP to the local
+   `known_providers.json`. Without that entry it still reads UNCERTAIN.
 2. At 80 columns and below the report's notes disappear. Fixed (M5.4e): each
    note has its own line.
 3. Owner lookups fail often: 6 of 10 in five runs with the VPN off, and the row

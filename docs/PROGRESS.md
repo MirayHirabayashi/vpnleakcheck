@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.4 (M5.5 done; resume at manual scenario 3)
+**Current step:** M5.4 (manual scenarios 4 and 5 left)
 
 ## Milestones
 
@@ -222,6 +222,5 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 
 Resolve each one before (or during) the step in brackets.
 
-- [M5.4] Confirm my VPN lets me turn DNS protection off, for the manual test matrix.
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
