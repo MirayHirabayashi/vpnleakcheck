@@ -16,6 +16,7 @@ from rich.console import Console, RenderableType
 from rich.padding import Padding
 from rich.text import Text
 
+from vpnleakcheck.baseline import Baseline
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
 from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
@@ -146,6 +147,28 @@ def render_report(
     if fix:
         console.print()
         console.print(_indent(Text(fix)))
+    console.print()
+
+
+def render_baseline(console: Console, name: str, baseline: Baseline) -> None:
+    """Print one baseline, as saved or about to be saved."""
+    owner = _owner_text(Owner(baseline.org, baseline.asn, baseline.country))
+    resolver = baseline.resolver or "none"
+    if baseline.resolver_asn is not None:
+        resolver += f" (AS{baseline.resolver_asn})"
+    rows = {
+        "IPv4": baseline.ipv4,
+        "Network": f"AS{baseline.asn}  {owner}",
+        "IPv6": baseline.ipv6_prefix or "none",
+        "Resolver": resolver,
+    }
+    width = max(len(label) for label in rows)
+
+    console.print()
+    console.print(_indent(Text(f"{name}  (saved {baseline.saved})", style="bold")))
+    for label, value in rows.items():
+        line = Text(f"{label.ljust(width)}{' ' * GAP}{value}")
+        console.print(_indent(line, INDENT * 2))
     console.print()
 
 

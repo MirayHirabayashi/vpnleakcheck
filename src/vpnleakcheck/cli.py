@@ -4,15 +4,28 @@ import sys
 import traceback
 from datetime import UTC, datetime
 from importlib.metadata import version
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 from rich.console import Console
 
+from vpnleakcheck.baseline import (
+    DEFAULT_NAME,
+    Refused,
+    baselines_path,
+    check_name,
+    clear_baseline,
+    fingerprint,
+    load_baselines,
+    save_baseline,
+)
+from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.config import load_user_endpoints, load_user_providers
+from vpnleakcheck.endpoints import Endpoints
 from vpnleakcheck.json_output import to_json
-from vpnleakcheck.report import render_report
-from vpnleakcheck.run import DEFAULT_TIMEOUT, run
+from vpnleakcheck.report import render_baseline, render_report
+from vpnleakcheck.run import DEFAULT_TIMEOUT, RunResult, run
+from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import Verdict
 
 app = typer.Typer(add_completion=False)
@@ -37,6 +50,7 @@ def _print_version(value: bool) -> None:
 
 @app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     show_version: Annotated[
         bool,
         typer.Option(
@@ -60,13 +74,16 @@ def main(
     ] = False,
 ) -> None:
     """Check whether your VPN is protecting you on the current network."""
-    providers, providers_warning = load_user_providers()
-    endpoints, endpoints_warning = load_user_endpoints()
-    for warning in (providers_warning, endpoints_warning):
-        if warning:
-            # stderr, so --json output stays valid JSON.
-            typer.echo(f"Warning: {warning}", err=True)
+    if ctx.invoked_subcommand is not None:
+        # This runs before every subcommand, so step aside. Refuse options
+        # that would otherwise be silently ignored.
+        if as_json or timeout != DEFAULT_TIMEOUT:
+            raise typer.BadParameter(
+                f"Put options after the command: {ctx.invoked_subcommand} --timeout N"
+            )
+        return
 
+    providers, endpoints = _load_settings()
     if as_json:
         # No spinner and no Rich: stdout holds the JSON and nothing else.
         outcome = run(timeout, providers, endpoints)
@@ -82,12 +99,121 @@ def main(
         # Created here, not at import, so it writes to whatever stdout is
         # current (the test runner swaps it).
         console = Console()
-        # The spinner disappears when the block ends. On a non-terminal (a
-        # pipe, a test) Rich shows nothing.
-        with console.status("Checking your connection..."):
-            outcome = run(timeout, providers, endpoints)
+        outcome = _run_with_spinner(console, timeout, providers, endpoints)
         render_report(console, outcome.results, outcome.verdict, outcome.resolvers)
     raise typer.Exit(EXIT_CODES[outcome.verdict.verdict])
+
+
+@app.command("baseline")
+def baseline_command(
+    name: Annotated[
+        str | None,
+        typer.Option("--name", help=f"Which baseline (default: {DEFAULT_NAME})."),
+    ] = None,
+    show: Annotated[
+        bool, typer.Option("--show", help="Print saved baselines.")
+    ] = False,
+    clear: Annotated[bool, typer.Option("--clear", help="Delete a baseline.")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Save even if a VPN seems to be on.")
+    ] = False,
+    timeout: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            min=0.5,
+            help="Seconds each check or ownership lookup may take.",
+        ),
+    ] = DEFAULT_TIMEOUT,
+) -> None:
+    """Save your real network to compare against later. Run with the VPN off."""
+    if show and clear:
+        raise typer.BadParameter("Use --show or --clear, not both.")
+    if name is not None:
+        try:
+            check_name(name)
+        except ValueError as error:
+            raise typer.BadParameter(str(error)) from None
+
+    try:
+        if show:
+            _show_baselines(name)
+        elif clear:
+            _clear(name or DEFAULT_NAME)
+        else:
+            _save(name or DEFAULT_NAME, timeout, force)
+    except Refused as error:
+        _fail(str(error))
+    except (OSError, ValueError) as error:
+        _fail(f"can't use {baselines_path()}: {error}")
+
+
+def _save(name: str, timeout: float, force: bool) -> None:
+    """Check the network, show what was found and save it if the user agrees."""
+    # Read first: a broken file should fail now, not after the questions.
+    exists = name in load_baselines()
+    providers, endpoints = _load_settings()
+    console = Console()
+    outcome = _run_with_spinner(console, timeout, providers, endpoints)
+    found = fingerprint(outcome.results, datetime.now().date(), force=force)
+
+    render_baseline(console, name, found)
+    action = "Replace the existing" if exists else "Save this as"
+    try:
+        agreed = typer.confirm(f"{action} '{name}'? Only if this is your own network")
+    except typer.Abort:  # Ctrl-C, or no input to read
+        agreed = False
+    if not agreed:
+        typer.echo("Nothing saved.")
+        raise typer.Exit(ERROR_EXIT)
+    save_baseline(name, found)
+    typer.echo(f"Saved '{name}'.")
+
+
+def _show_baselines(name: str | None) -> None:
+    """Print one baseline, or all of them."""
+    baselines = load_baselines()
+    if name is not None:
+        if name not in baselines:
+            _fail(f"no baseline named '{name}'")
+        baselines = {name: baselines[name]}
+    if not baselines:
+        typer.echo("No baselines saved.")
+    console = Console()
+    for key, saved in baselines.items():
+        render_baseline(console, key, saved)
+
+
+def _clear(name: str) -> None:
+    if not clear_baseline(name):
+        _fail(f"no baseline named '{name}'")
+    typer.echo(f"Deleted '{name}'.")
+
+
+def _fail(message: str) -> NoReturn:
+    """Print an error and exit 3."""
+    typer.echo(f"Error: {clean(message, limit=300)}", err=True)
+    raise typer.Exit(ERROR_EXIT)
+
+
+def _load_settings() -> tuple[Providers, Endpoints]:
+    """The user's override files, with a warning for each broken one."""
+    providers, providers_warning = load_user_providers()
+    endpoints, endpoints_warning = load_user_endpoints()
+    for warning in (providers_warning, endpoints_warning):
+        if warning:
+            # stderr, so --json output stays valid JSON.
+            typer.echo(f"Warning: {warning}", err=True)
+    return providers, endpoints
+
+
+def _run_with_spinner(
+    console: Console, timeout: float, providers: Providers, endpoints: Endpoints
+) -> RunResult:
+    # The spinner disappears when the block ends. On a non-terminal (a pipe, a
+    # test) Rich shows nothing.
+    with console.status("Checking your connection..."):
+        return run(timeout, providers, endpoints)
 
 
 def entry() -> None:

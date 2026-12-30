@@ -51,6 +51,19 @@ A key you give replaces the built-in value. If the file has a mistake, the whole
 
 The IP ownership service (RIPEstat) can't be changed.
 
+## Baseline
+
+A baseline is a saved fingerprint of your own network. At home, **with your VPN off**:
+
+```sh
+vpnleakcheck baseline                  # check, confirm, save as "home"
+vpnleakcheck baseline --name phone-hotspot
+vpnleakcheck baseline --show
+vpnleakcheck baseline --clear          # deletes "home"
+```
+
+It refuses to save while a VPN seems to be on (`--force` overrides). It is stored in `~/.config/vpnleakcheck/baselines.json`, readable only by you: your public IPv4 address, the first half of your IPv6 address, your provider and your DNS resolver. The normal run doesn't compare against it yet.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.

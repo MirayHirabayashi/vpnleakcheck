@@ -12,12 +12,18 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, fields
 from datetime import date
 from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address, ip_network
 from pathlib import Path
 
+from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
+from vpnleakcheck.checks.dns import DNS_CHECK
+from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
+from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.config import config_dir
+from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.sanitize import clean
 
 BASELINES_FILE_NAME = "baselines.json"
@@ -62,6 +68,76 @@ def cut_address(address: str) -> str:
     if isinstance(ip_address(address), IPv4Address):
         return address
     return cut_ipv6(address)
+
+
+class Refused(ValueError):
+    """This run must not be saved as a baseline. The message says why."""
+
+
+def fingerprint(
+    results: Iterable[CheckResult], today: date, *, force: bool = False
+) -> Baseline:
+    """Turn one run's results into a baseline of the current network.
+
+    Raises Refused if the network seen isn't clearly the user's own (login
+    page, VPN on) or the IPv4 address and its ASN are missing. `force` skips
+    only the VPN test.
+    """
+    by_name = {result.name: result for result in results}
+
+    def get(name: str) -> CheckResult:
+        return by_name.get(name, CheckResult(name=name, status=Status.UNAVAILABLE))
+
+    if get(CAPTIVE_PORTAL_CHECK).status is Status.WARNING:
+        raise Refused("This Wi-Fi wants you to log in first. Log in, then try again.")
+
+    ipv4 = get(IPV4_CHECK)
+    if not force and (why := _vpn_sign(get(INTERFACE_CHECK), ipv4)):
+        raise Refused(
+            f"{why}. Disconnect your VPN and try again, or use --force if this "
+            "really is your own network."
+        )
+
+    if ipv4.value is None:
+        raise Refused("No IPv4 service answered. Check your connection and try again.")
+    if ipv4.status is not Status.OK:
+        raise Refused("The IP services gave different addresses. Try again.")
+    owner = ipv4.owner
+    if owner is None or owner.asn is None:
+        raise Refused("Couldn't look up who owns your IPv4 address. Try again.")
+
+    # The rest is optional: saved when the check gave a clean answer.
+    ipv6 = get(IPV6_CHECK)
+    dns = get(DNS_CHECK)
+    prefix = resolver = resolver_asn = None
+    if ipv6.status is Status.OK and ipv6.value:
+        prefix = cut_ipv6(ipv6.value)
+    if dns.status is Status.OK and dns.value:
+        resolver = cut_address(dns.value)
+        resolver_asn = (dns.owner or Owner()).asn
+
+    return Baseline(
+        saved=today.isoformat(),
+        ipv4=ipv4.value,
+        asn=owner.asn,
+        org=owner.org,
+        country=owner.country,
+        ipv6_prefix=prefix,
+        resolver=resolver,
+        resolver_asn=resolver_asn,
+    )
+
+
+def _vpn_sign(interface: CheckResult, ipv4: CheckResult) -> str | None:
+    """Why it looks like a VPN is on, or None if nothing suggests one."""
+    if interface.status is Status.UNAVAILABLE:
+        return "Couldn't check for a VPN interface"
+    if interface.value:
+        return f"A VPN interface is up ({interface.value})"
+    # No tunnel here, but the address says VPN: e.g. a VPN on the router.
+    if ipv4.classification in (Classification.VPN_HOSTING, Classification.PUBLIC_DNS):
+        return "Your IPv4 address belongs to a VPN or hosting network"
+    return None
 
 
 def baselines_path() -> Path:
