@@ -1,0 +1,238 @@
+"""Saved fingerprints of the user's real networks ("baselines").
+
+All of them live in one file, ~/.config/vpnleakcheck/baselines.json:
+
+    {"version": 1, "baselines": {"home": {...}, "phone-hotspot": {...}}}
+
+The file holds a real home IP address, so only the user can read it (file
+0600, folder 0700), and only the first 64 bits of an IPv6 address are kept.
+"""
+
+import json
+import os
+import re
+import tempfile
+from dataclasses import asdict, dataclass, fields
+from datetime import date
+from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address, ip_network
+from pathlib import Path
+
+from vpnleakcheck.config import config_dir
+from vpnleakcheck.sanitize import clean
+
+BASELINES_FILE_NAME = "baselines.json"
+DEFAULT_NAME = "home"
+FILE_VERSION = 1
+
+_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
+_COUNTRY = re.compile(r"[A-Z]{2}")
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """One real network, as seen with the VPN off.
+
+    `ipv4` and `asn` are the signals a baseline can't do without. The rest is
+    None when the network doesn't have it or the lookup didn't answer.
+    """
+
+    saved: str  # ISO date, e.g. "2026-12-30"
+    ipv4: str
+    asn: int
+    org: str | None = None
+    country: str | None = None
+    ipv6_prefix: str | None = None  # a /64, see cut_ipv6
+    resolver: str | None = None  # an IPv4 address, or an IPv6 /64
+    resolver_asn: int | None = None
+
+
+def cut_ipv6(address: str) -> str:
+    """Keep only the network half of an IPv6 address.
+
+    "2a02:8109:b6c0:1d00:1:2:3:4" becomes "2a02:8109:b6c0:1d00::/64". The
+    dropped half identifies the device, and it changes often anyway.
+    """
+    # Going through int drops a "%en0" zone suffix.
+    number = int(IPv6Address(address))
+    return str(IPv6Network((number, 64), strict=False))
+
+
+def cut_address(address: str) -> str:
+    """An address as a baseline stores it: IPv4 unchanged, IPv6 cut to /64."""
+    if isinstance(ip_address(address), IPv4Address):
+        return address
+    return cut_ipv6(address)
+
+
+def baselines_path() -> Path:
+    return config_dir() / BASELINES_FILE_NAME
+
+
+def load_baselines() -> dict[str, Baseline]:
+    """Every saved baseline by name. No file means none.
+
+    Raises ValueError or OSError if the file is there but broken.
+    """
+    try:
+        text = baselines_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    try:
+        raw = json.loads(text)
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply") from None
+
+    if not isinstance(raw, dict) or set(raw) != {"version", "baselines"}:
+        raise ValueError("Expected 'version' and 'baselines'")
+    if raw["version"] != FILE_VERSION:
+        raise ValueError(f"Unknown file version {raw['version']!r}")
+    if not isinstance(raw["baselines"], dict):
+        raise ValueError("'baselines' must be an object")
+    return {
+        check_name(name): _parse(name, entry)
+        for name, entry in raw["baselines"].items()
+    }
+
+
+def read_baselines() -> tuple[dict[str, Baseline], str | None]:
+    """Like load_baselines, but a broken file gives a warning, not an error."""
+    try:
+        return load_baselines(), None
+    except (OSError, ValueError) as error:
+        message = clean(str(error), limit=200)
+        return {}, f"ignoring {baselines_path()}: {message}"
+
+
+def save_baseline(name: str, baseline: Baseline) -> None:
+    """Add or replace one baseline.
+
+    Raises ValueError for a bad name or value, and also when the existing file
+    is broken: writing over it would silently delete the other baselines.
+    """
+    check_name(name)
+    _parse(name, asdict(baseline))  # never write what we couldn't read back
+    baselines = load_baselines()
+    baselines[name] = baseline
+    _write(baselines)
+
+
+def clear_baseline(name: str) -> bool:
+    """Delete one baseline. False if there was none by that name."""
+    baselines = load_baselines()
+    if name not in baselines:
+        return False
+    del baselines[name]
+    if baselines:
+        _write(baselines)
+    else:
+        baselines_path().unlink()  # nothing left: leave no file behind
+    return True
+
+
+def check_name(name: str) -> str:
+    """Return `name` if it is allowed, else raise ValueError."""
+    if not _NAME.fullmatch(name):
+        raise ValueError(
+            f"Bad baseline name {name!r}: use 1-32 letters, digits, '-' or '_'"
+        )
+    return name
+
+
+def _write(baselines: dict[str, Baseline]) -> None:
+    """Replace the file in one step, readable by this user only.
+
+    We write a temporary file next to it and rename that over the old one. A
+    rename within one folder is atomic: a crash leaves the old file or the new
+    one, never half of one.
+    """
+    path = baselines_path()
+    folder = path.parent
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.chmod(0o700)  # the user may have created it with wider permissions
+
+    data = {
+        "version": FILE_VERSION,
+        "baselines": {name: asdict(b) for name, b in baselines.items()},
+    }
+    # mkstemp creates the file as 0600, so it is private from the first byte.
+    handle, temp_name = tempfile.mkstemp(dir=folder, prefix=".baselines-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as temp:
+            json.dump(data, temp, indent=2)
+            temp.flush()
+            os.fsync(temp.fileno())  # on disk before it takes the real name
+        os.replace(temp_name, path)
+    finally:
+        Path(temp_name).unlink(missing_ok=True)  # only left if something failed
+
+
+def _parse(name: str, entry: object) -> Baseline:
+    """Check one stored entry. Raises ValueError if anything is off."""
+    keys = {field.name for field in fields(Baseline)}
+    if not isinstance(entry, dict) or set(entry) != keys:
+        raise ValueError(f"{name}: needs exactly the keys {', '.join(sorted(keys))}")
+
+    def require(key: str, ok: bool) -> None:
+        if not ok:
+            raise ValueError(f"{name}: bad {key!r}: {entry[key]!r}")
+
+    require("saved", _is_date(entry["saved"]))
+    require("ipv4", _is_ipv4(entry["ipv4"]))
+    require("asn", _is_asn(entry["asn"]))
+    require("org", entry["org"] is None or isinstance(entry["org"], str))
+    country = entry["country"]
+    require(
+        "country",
+        country is None
+        or (isinstance(country, str) and _COUNTRY.fullmatch(country) is not None),
+    )
+    prefix = entry["ipv6_prefix"]
+    require("ipv6_prefix", prefix is None or _is_prefix(prefix))
+    resolver = entry["resolver"]
+    require("resolver", resolver is None or _is_ipv4(resolver) or _is_prefix(resolver))
+    require(
+        "resolver_asn",
+        entry["resolver_asn"] is None or _is_asn(entry["resolver_asn"]),
+    )
+    return Baseline(**entry)
+
+
+def _is_date(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_ipv4(value: object) -> bool:
+    # isinstance first: ip_address also accepts plain integers.
+    if not isinstance(value, str):
+        return False
+    try:
+        address = ip_address(value)
+    except ValueError:
+        return False
+    return isinstance(address, IPv4Address) and address.is_global
+
+
+def _is_prefix(value: object) -> bool:
+    """A global IPv6 /64. A full address is rejected, even hand-written."""
+    if not isinstance(value, str) or "/" not in value:
+        return False
+    try:
+        network = ip_network(value)  # raises if bits are set past the /64
+    except ValueError:
+        return False
+    return (
+        isinstance(network, IPv6Network)
+        and network.prefixlen == 64
+        and network.is_global
+    )
+
+
+def _is_asn(value: object) -> bool:
+    # bool is a kind of int in Python, so rule it out.
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2**32

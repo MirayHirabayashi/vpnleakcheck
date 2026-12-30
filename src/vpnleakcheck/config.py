@@ -1,7 +1,8 @@
 """The user's own settings, read from ~/.config/vpnleakcheck/.
 
 Every file there is optional and is layered over the built-in defaults. This
-tool only reads them; it never creates or changes one.
+module only reads them. The one file the tool writes there, baselines.json,
+belongs to baseline.py.
 """
 
 import json

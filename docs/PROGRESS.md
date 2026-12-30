@@ -4,8 +4,8 @@ Updated at the end of every step. A new session starts by reading this file.
 
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
-**Current milestone:** M5 Verdict and report (Level 1 done)
-**Current step:** M5.4 (manual scenarios 4 and 5 left)
+**Current milestone:** M6 Baseline and history
+**Current step:** M6.1b (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -50,7 +50,8 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M5.5b User endpoint overrides in the same folder: IPv4 and IPv6 service lists (`https` only), portal probe URL, DNS who's-asking name
 
 ### M6 Baseline and history
-- [ ] M6.1 `baseline` save / show / clear, named baselines, VPN-up refusal. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
+- [x] M6.1a `baseline.py`: `Baseline` shape, save / load / clear by name. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
+- [ ] M6.1b `baseline` command: collect the fingerprint, confirm, refuse when a VPN is on (`--force`), `--name`, `--show`, `--clear`
 - [ ] M6.2 Baseline comparison in the default run
 - [ ] M6.3 SQLite history + `history` command, `--last`, `--export`, `--clear`. Security: the SSID is attacker-chosen, so use parameterised SQL only, the M5.2c sanitiser on display, CSV-injection escaping on export (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows and runs `VACUUM`; DB file `0600`
 
@@ -204,6 +205,16 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Endpoint file (M5.5b):** `endpoints.json`, each service a `{name, url}` object, the same shape as in the code; chosen over bare URLs, whose names would be long hostnames. Optional `about` key for comments. The loaded `Endpoints` dataclass goes through `run()` to `run_checks()`. Replaces "built-in defaults only" in "Endpoint override".
 - **Two services minimum (M5.5b):** a user IP list needs at least two, with different names and hosts. Chosen over allowing one: for IPv6 one service's outage would read as "no route", which counts as safe. Known gap: typos in every IPv6 URL read the same way (README says to test them).
 - **URL validation (M5.5b):** each URL is also parsed with `httpx.URL` and its hostname checked at load, because a URL httpx rejects raises outside `HTTPError` and would crash a check.
+
+### M6 Baseline and history
+
+- **M6.1 split:** M6.1a storage (no network, no CLI), M6.1b the command; together they were too much to read in one step.
+- **One baselines file (M6.1a):** `~/.config/vpnleakcheck/baselines.json` holds every name, with a `version` field. A name is only a JSON key, never a path. Chosen over one file per name. A broken file is never written over (save and clear raise), since that would delete the other baselines. Clearing the last one deletes the file.
+- **Stored fields (M6.1a):** date, IPv4 and its ASN (both required), org, country, IPv6 /64, resolver and its ASN. Loading rejects private addresses, anything narrower or wider than /64 for IPv6, and unknown keys. An IPv6 resolver is cut to /64 too.
+- **Resolver stored (M6.1a):** only the one outside servers see (who's-asking). Configured resolvers like `192.168.0.1` would match half the routers in the world.
+- **VPN refusal (M6.1b):** refuse if a VPN interface is up OR the IPv4 owner is vpn/hosting or public-dns, which also catches a router VPN. Wider than the spec's interface-only rule. `--force` overrides; confirmation is still asked.
+- **Failed lookups (M6.1b):** saving needs the IPv4 and its ASN; the rest is optional.
+- **Names (M6.1):** 1-32 letters, digits, `-`, `_`; default `home`. `--clear` removes only that name; `--show` without `--name` lists all.
 
 ### Security hardening (M5.2c)
 
