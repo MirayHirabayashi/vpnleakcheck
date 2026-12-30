@@ -82,8 +82,10 @@ def note(output: str, label: str) -> str:
 
 
 def test_every_reason_has_a_row_and_a_note() -> None:
-    assert set(REASON_CHECK) == set(Reason)
-    assert set(REASON_TEXT) == set(Reason)
+    # Baseline reasons get their rows and notes in M6.2b.
+    reasons = {r for r in Reason if not r.startswith("baseline_")}
+    assert set(REASON_CHECK) == reasons
+    assert set(REASON_TEXT) == reasons
     assert set(REASON_CHECK.values()) <= set(ROWS)
     assert not LEAK_REASONS & NOTE_REASONS
 

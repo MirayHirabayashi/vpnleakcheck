@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M6 Baseline and history
-**Current step:** M6.2 (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M6.2b (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -52,7 +52,8 @@ Each milestone is split into small steps. One step = one small change I can read
 ### M6 Baseline and history
 - [x] M6.1a `baseline.py`: `Baseline` shape, save / load / clear by name. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
 - [x] M6.1b `baseline` command: collect the fingerprint, confirm, refuse when a VPN is on (`--force`), `--name`, `--show`, `--clear`
-- [ ] M6.2 Baseline comparison in the default run
+- [x] M6.2a `compare()` in `baseline.py` + verdict rules for matches, with table tests
+- [ ] M6.2b Wire the comparison into the run, report and `--json`
 - [ ] M6.3 SQLite history + `history` command, `--last`, `--export`, `--clear`. Security: the SSID is attacker-chosen, so use parameterised SQL only, the M5.2c sanitiser on display, CSV-injection escaping on export (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows and runs `VACUUM`; DB file `0600`
 
 ### M7 Kill switch, watch, release (Level 2 done)
@@ -217,6 +218,10 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Names (M6.1):** 1-32 letters, digits, `-`, `_`; default `home`. `--clear` removes only that name; `--show` without `--name` lists all.
 - **Command (M6.1b):** `fingerprint()` in `baseline.py` builds a `Baseline` from the same `run()` a normal check uses. Anything not saved (refusal, "no", Ctrl-C, broken file) exits 3, since 1 and 2 are verdicts. `--force` skips only the VPN test: a captive portal, a missing ASN or IP services that disagree still refuse. `--timeout` goes after the command; `--json` or `--timeout` before it is a usage error rather than silently ignored.
 - **For M6.2:** a home resolver that is public DNS (8.8.8.8) must not count as a home match on its own, since a VPN can use it too.
+- **M6.2 split:** M6.2a matching and verdict (pure logic), M6.2b wiring and display.
+- **Matching (M6.2a):** `compare(results, baselines)` returns `Match(kind, check, baseline)`; every saved baseline is compared. A resolver address counts only if an ASN is known (from this run or the baseline) and it isn't public DNS.
+- **Home IPv4 match (M6.2a):** NOT PROTECTED, whatever the owner is classed as, since websites see the home network. Chosen over the spec's LEAKING while a VPN is up. IPv6 or DNS matches with a VPN active are LEAKING. SPEC.md updated.
+- **Verdict names (M6.2a):** unchanged, so scripts don't break. Matches add `baseline_match_*` reason codes; a PROTECTED run compared without a match adds `baseline_verified`. `VerdictResult.matches` says which check and which baseline, since one code can apply to several rows.
 
 ### Security hardening (M5.2c)
 

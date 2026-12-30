@@ -88,7 +88,7 @@ Level 2 adds a saved baseline of the user's real network, a kill-switch test, an
 **Baseline**
 
 1. Store: home public IPv4, IPv6 prefix (first 64 bits only), ISP ASN and organization, resolver IPs and their ASN, country, and the date saved.
-2. On every run, flag any match: same ASN as the home ISP, same IPv4, same IPv6 prefix, or a home resolver in use. A match while a VPN interface is up = **LEAKING (matches your home network)**, the strongest finding.
+2. On every run, flag any match: same ASN as the home ISP, same IPv4, same IPv6 prefix, or a home resolver in use. A match on the public IPv4 = **NOT PROTECTED**, since websites see the home network. A match on IPv6 or DNS while a VPN is active = **LEAKING (matches your home network)**. A public DNS resolver never counts as a match.
 3. Allow multiple named baselines, e.g. `--name home` and `--name phone-hotspot`.
 
 **Kill-switch test**
@@ -110,7 +110,8 @@ Purpose: check whether traffic still leaves through the real network when the VP
 
 | Verdict | When |
 | --- | --- |
-| LEAKING (home match) | Any IP, prefix, ASN, or resolver matches a saved baseline while a VPN is active |
+| NOT PROTECTED (home match) | The public IPv4 or its ASN matches a saved baseline |
+| LEAKING (home match) | The IPv6 prefix or ASN, or the resolver or its ASN, matches a saved baseline while a VPN is active |
 | PROTECTED (verified) | All Level 1 checks pass and nothing matches any baseline |
 
 ## Tech stack and project structure

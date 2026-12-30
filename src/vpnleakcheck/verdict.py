@@ -16,6 +16,10 @@ first one that fires wins:
                   unknown or conflicting
 5. PROTECTED      everything answered and every answer is safe
 
+A match with a saved baseline is a definite finding too, whatever the owner is
+classed as: on the IPv4 it means NOT PROTECTED, on IPv6 or DNS with a VPN
+active it means LEAKING.
+
 A definite bad finding always beats "couldn't tell", and PROTECTED needs every
 check to have answered: the cautious order.
 """
@@ -25,6 +29,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from ipaddress import ip_address
 
+from vpnleakcheck.baseline import Match
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
 from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
@@ -70,6 +75,13 @@ class Reason(StrEnum):
     DNS_OWNER_UNKNOWN = "dns_owner_unknown"
     # Note only: never decides the verdict on its own.
     VPN_INTERFACE_NOT_FOUND = "vpn_interface_not_found"
+    # Something matches a saved baseline (same values as baseline.MatchKind).
+    BASELINE_MATCH_ASN = "baseline_match_asn"
+    BASELINE_MATCH_IPV4 = "baseline_match_ipv4"
+    BASELINE_MATCH_IPV6_PREFIX = "baseline_match_ipv6_prefix"
+    BASELINE_MATCH_RESOLVER = "baseline_match_resolver"
+    # PROTECTED, and compared with a baseline without any match.
+    BASELINE_VERIFIED = "baseline_verified"
 
 
 # Which check each reason is about. Shared by the report and --json.
@@ -114,6 +126,8 @@ class VerdictResult:
 
     verdict: Verdict
     reasons: tuple[Reason, ...] = ()
+    # The baseline matches behind the verdict: which check, which network.
+    matches: tuple[Match, ...] = ()
 
 
 # Owners that mean "traffic leaves through a VPN". Public DNS counts for the
@@ -125,12 +139,14 @@ _EXPOSED = {Classification.ISP_RESIDENTIAL, Classification.MOBILE}
 def decide(
     results: Iterable[CheckResult],
     resolvers: Sequence[ConfiguredResolver] = (),
+    matches: Sequence[Match] | None = None,
 ) -> VerdictResult:
     """Turn the checks of one run into a verdict.
 
     A check that is missing from `results` counts as unavailable. `resolvers`
     are the DNS servers the system is configured to use; an empty list means
-    unknown.
+    unknown. `matches` is what `baseline.compare` found: None means there is
+    no baseline to compare with, empty means nothing matched.
     """
     by_name = {result.name: result for result in results}
 
@@ -157,28 +173,44 @@ def decide(
     notes = (Reason.VPN_INTERFACE_NOT_FOUND,) if tunnel_down and ipv4_vpn else ()
 
     # 2. NOT PROTECTED: websites see the real network.
+    offline = ipv4.status is Status.UNAVAILABLE
+    if tunnel_down and not ipv4_vpn and offline:  # can't say
+        return VerdictResult(Verdict.UNCERTAIN, (Reason.IPV4_UNAVAILABLE,))
+    exposed: tuple[Reason, ...] = ()
     if ipv4.classification is Classification.ISP_RESIDENTIAL:
-        return VerdictResult(Verdict.NOT_PROTECTED, (Reason.IPV4_ISP,))
-    if ipv4.classification is Classification.MOBILE:
-        return VerdictResult(Verdict.NOT_PROTECTED, (Reason.IPV4_MOBILE,))
-    if tunnel_down and not ipv4_vpn:
-        if ipv4.status is Status.UNAVAILABLE:  # maybe offline: can't say
-            return VerdictResult(Verdict.UNCERTAIN, (Reason.IPV4_UNAVAILABLE,))
-        return VerdictResult(Verdict.NOT_PROTECTED, (Reason.NO_VPN,))
+        exposed = (Reason.IPV4_ISP,)
+    elif ipv4.classification is Classification.MOBILE:
+        exposed = (Reason.IPV4_MOBILE,)
+    elif tunnel_down and not ipv4_vpn:
+        exposed = (Reason.NO_VPN,)
+    # A home address is exposed even if its owner looks like a VPN or nobody.
+    home, home_reasons = _matching(matches, IPV4_CHECK)
+    if exposed or home:
+        return VerdictResult(Verdict.NOT_PROTECTED, exposed + home_reasons, home)
 
     # 3. LEAKING: the VPN is on, but something goes around it.
     if vpn_active:
-        leaks = _leaks(ipv6, dns)
+        home, home_reasons = _matching(matches, IPV6_CHECK, DNS_CHECK)
+        leaks = _leaks(ipv6, dns) + home_reasons
         if leaks:
-            return VerdictResult(Verdict.LEAKING, leaks + notes)
+            return VerdictResult(Verdict.LEAKING, leaks + notes, home)
 
     # 4. UNCERTAIN: anything left that we couldn't confirm.
     doubts = _doubts(interface, ipv4, ipv6, dns, resolvers, vpn_active)
     if doubts:
         return VerdictResult(Verdict.UNCERTAIN, doubts + notes)
 
-    # 5. PROTECTED.
-    return VerdictResult(Verdict.PROTECTED, notes)
+    # 5. PROTECTED. With a baseline, also say nothing matched it.
+    verified = () if matches is None else (Reason.BASELINE_VERIFIED,)
+    return VerdictResult(Verdict.PROTECTED, verified + notes)
+
+
+def _matching(
+    matches: Sequence[Match] | None, *checks: str
+) -> tuple[tuple[Match, ...], tuple[Reason, ...]]:
+    """The matches about these checks, and their reason codes without repeats."""
+    found = tuple(m for m in matches or () if m.check in checks)
+    return found, tuple(dict.fromkeys(Reason(m.kind) for m in found))
 
 
 def _leaks(ipv6: CheckResult, dns: CheckResult) -> tuple[Reason, ...]:

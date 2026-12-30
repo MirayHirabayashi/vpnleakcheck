@@ -12,15 +12,17 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
 from datetime import date
+from enum import StrEnum
 from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address, ip_network
 from pathlib import Path
 
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
 from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
+from vpnleakcheck.checks.ownership import Providers, classify
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.config import config_dir
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
@@ -68,6 +70,80 @@ def cut_address(address: str) -> str:
     if isinstance(ip_address(address), IPv4Address):
         return address
     return cut_ipv6(address)
+
+
+class MatchKind(StrEnum):
+    """What a run has in common with a baseline. Values are the reason codes."""
+
+    ASN = "baseline_match_asn"
+    IPV4 = "baseline_match_ipv4"
+    IPV6_PREFIX = "baseline_match_ipv6_prefix"
+    RESOLVER = "baseline_match_resolver"
+
+
+@dataclass(frozen=True)
+class Match:
+    """One thing a check saw that belongs to a saved network."""
+
+    kind: MatchKind
+    check: str  # "ipv4", "ipv6" or "dns"
+    baseline: str  # its name, e.g. "home"
+
+
+def compare(
+    results: Iterable[CheckResult],
+    baselines: Mapping[str, Baseline],
+    providers: Providers | None = None,
+) -> tuple[Match, ...]:
+    """Everything this run shares with any saved network.
+
+    Only says what matches; the verdict decides what that means. A public DNS
+    resolver never matches: a VPN can use 8.8.8.8 too.
+    """
+    by_name = {result.name: result for result in results}
+    ipv4 = by_name.get(IPV4_CHECK)
+    ipv6 = by_name.get(IPV6_CHECK)
+    dns = by_name.get(DNS_CHECK)
+
+    def asn_of(check: CheckResult) -> int | None:
+        return check.owner.asn if check.owner else None
+
+    def is_public(asn: int) -> bool:
+        return classify(Owner(asn=asn), providers) is Classification.PUBLIC_DNS
+
+    matches: list[Match] = []
+    for name, saved in baselines.items():
+
+        def found(kind: MatchKind, check: str, name: str = name) -> None:
+            matches.append(Match(kind, check, name))
+
+        if ipv4 and ipv4.value:
+            if ipv4.value == saved.ipv4:
+                found(MatchKind.IPV4, IPV4_CHECK)
+            if asn_of(ipv4) == saved.asn:
+                found(MatchKind.ASN, IPV4_CHECK)
+
+        if ipv6 and ipv6.value:
+            if cut_ipv6(ipv6.value) == saved.ipv6_prefix:
+                found(MatchKind.IPV6_PREFIX, IPV6_CHECK)
+            if asn_of(ipv6) == saved.asn:
+                found(MatchKind.ASN, IPV6_CHECK)
+
+        # A warning means the network made the answer up: nothing to compare.
+        if not (dns and dns.value and dns.status is Status.OK):
+            continue
+        if dns.classification is Classification.PUBLIC_DNS:
+            continue
+        if cut_address(dns.value) == saved.resolver:
+            # Owner lookups fail now and then, so use either run's ASN. With
+            # neither, we can't rule out public DNS, so it doesn't count.
+            known = {saved.resolver_asn, asn_of(dns)} - {None}
+            if known and not any(is_public(asn) for asn in known):
+                found(MatchKind.RESOLVER, DNS_CHECK)
+        if asn_of(dns) == saved.asn:
+            found(MatchKind.ASN, DNS_CHECK)
+
+    return tuple(matches)
 
 
 class Refused(ValueError):

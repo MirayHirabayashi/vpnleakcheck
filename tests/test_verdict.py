@@ -9,6 +9,7 @@ rejected by the checks themselves).
 
 import pytest
 
+from vpnleakcheck.baseline import Match, MatchKind
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult, decide
@@ -368,3 +369,92 @@ def test_public_dns_in_the_vpns_network(
     results = run(ipv4=ipv4(C.PUBLIC_DNS), dns=dns(C.PUBLIC_DNS, dns_asn))
 
     assert decide(results, resolvers).verdict is expected
+
+
+# --- Baseline matches ------------------------------------------------------
+
+
+def match(check: str, kind: MatchKind = MatchKind.ASN) -> Match:
+    return Match(kind, check, "home")
+
+
+# (id, checks, matches, expected verdict, expected reasons)
+MATCH_CASES = [
+    ("nothing-matched", run(), [], V.PROTECTED, (R.BASELINE_VERIFIED,)),
+    (
+        # Split tunnel: the VPN is up but websites still see home.
+        "home-ipv4-with-tunnel",
+        run(ipv4=ipv4(C.UNKNOWN)),
+        [match("ipv4", MatchKind.IPV4), match("ipv4")],
+        V.NOT_PROTECTED,
+        (R.BASELINE_MATCH_IPV4, R.BASELINE_MATCH_ASN),
+    ),
+    (
+        "home-ipv4-beats-vpn-class",
+        run(),
+        [match("ipv4")],
+        V.NOT_PROTECTED,
+        (R.BASELINE_MATCH_ASN,),
+    ),
+    (
+        "home-ipv4-no-tunnel",
+        run(vpn_interface=interface(None), ipv4=ipv4(C.ISP_RESIDENTIAL)),
+        [match("ipv4")],
+        V.NOT_PROTECTED,
+        (R.IPV4_ISP, R.BASELINE_MATCH_ASN),
+    ),
+    (
+        "home-resolver-of-unknown-class",
+        run(dns=dns(C.UNKNOWN, ISP_ASN)),
+        [match("dns", MatchKind.RESOLVER)],
+        V.LEAKING,
+        (R.BASELINE_MATCH_RESOLVER,),
+    ),
+    (
+        "home-isp-resolver",
+        run(dns=dns(C.ISP_RESIDENTIAL, ISP_ASN)),
+        [match("dns")],
+        V.LEAKING,
+        (R.DNS_RESOLVER_ISP, R.BASELINE_MATCH_ASN),
+    ),
+    (
+        "home-ipv6-prefix",
+        run(ipv6=ipv6(C.UNKNOWN, found=True)),
+        [match("ipv6", MatchKind.IPV6_PREFIX)],
+        V.LEAKING,
+        (R.BASELINE_MATCH_IPV6_PREFIX,),
+    ),
+    (
+        "portal-still-wins",
+        run(captive_portal=portal(found=True)),
+        [match("ipv4")],
+        V.LOG_IN_FIRST,
+        (R.CAPTIVE_PORTAL,),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("checks", "matches", "verdict", "reasons"),
+    [case[1:] for case in MATCH_CASES],
+    ids=[case[0] for case in MATCH_CASES],
+)
+def test_verdict_with_a_baseline(
+    checks: list[CheckResult],
+    matches: list[Match],
+    verdict: Verdict,
+    reasons: tuple[Reason, ...],
+) -> None:
+    result = decide(checks, matches=matches)
+
+    assert (result.verdict, result.reasons) == (verdict, reasons)
+
+
+def test_result_carries_the_matches_that_counted() -> None:
+    found = [match("dns"), match("ipv6")]
+
+    assert decide(run(dns=dns(C.UNKNOWN)), matches=found).matches == tuple(found)
+
+
+def test_every_match_kind_has_a_reason() -> None:
+    assert [Reason(kind).value for kind in MatchKind] == list(MatchKind)
