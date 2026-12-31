@@ -24,6 +24,7 @@ from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.history import UNKNOWN_NETWORK, Run
+from vpnleakcheck.killswitch import KillSwitchResult, Outcome, Why
 from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import (
@@ -185,6 +186,43 @@ def render_baseline(console: Console, name: str, baseline: Baseline) -> None:
     for label, value in rows.items():
         line = Text(f"{label.ljust(width)}{' ' * GAP}{value}")
         console.print(_indent(line, INDENT * 2))
+    console.print()
+
+
+KILLSWITCH_STYLE = {
+    Outcome.PASS: "bold green",
+    Outcome.FAIL: "bold red",
+    Outcome.INCONCLUSIVE: "bold yellow",
+}
+KILLSWITCH_TEXT = {
+    Why.BLOCKED: "nothing got out while the VPN was off",
+    Why.EXPOSED: "traffic got out with an address that isn't the VPN's",
+    Why.NO_POLLS: "no requests were made",
+    Why.VPN_STILL_SEEN: "the VPN's address was still seen. Was it disconnected, "
+    "or did it reconnect by itself?",
+    Why.UNREADABLE_ANSWER: "something answered without an IP address, so traffic "
+    "may not be fully blocked",
+    Why.VPN_NOT_BACK: "requests failed, but the VPN's address never came back, so "
+    "the network itself may have been down",
+}
+MANUAL_DISCONNECT = (
+    "Many VPN apps turn the kill switch off when you disconnect yourself, so this "
+    "shows what happens then, not after an unexpected drop."
+)
+
+
+def render_killswitch(console: Console, result: KillSwitchResult) -> None:
+    """Print the kill-switch result and any address that got out."""
+    text = f"{result.outcome}: {KILLSWITCH_TEXT[result.why]}"
+    console.print()
+    console.print(_indent(Text(text, style=KILLSWITCH_STYLE[result.outcome])))
+    for poll in result.exposed:
+        owner = _owner_text(poll.owner)
+        line = f"{poll.address} ({owner})" if owner else str(poll.address)
+        console.print(_indent(Text(clean(line)), INDENT * 2))
+    if result.outcome is Outcome.FAIL:
+        console.print()
+        console.print(_indent(Text(MANUAL_DISCONNECT)))
     console.print()
 
 

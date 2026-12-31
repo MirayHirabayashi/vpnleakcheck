@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M7 Kill switch, watch, release
-**Current step:** M7.1b (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M7.2 (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -61,7 +61,7 @@ Each milestone is split into small steps. One step = one small change I can read
 
 ### M7 Kill switch, watch, release (Level 2 done)
 - [x] M7.1a `killswitch.py`: decide PASS / FAIL / INCONCLUSIVE from what was polled, with tests
-- [ ] M7.1b `killswitch` command: record the VPN's address, prompt, poll IPv4 and IPv6 once a second for 10 s, confirm the reconnect. Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 error. Refuses if no VPN seems to be on; not saved to history
+- [x] M7.1b `killswitch` command: record the VPN's address, prompt, poll IPv4 and IPv6 once a second for 10 s, confirm the reconnect. Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 error. Refuses if no VPN seems to be on; not saved to history
 - [ ] M7.2 `watch --interval`
 - [ ] M7.3 README with demo GIF
 - [ ] M7.4 Publish to PyPI
@@ -246,6 +246,9 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **INCONCLUSIVE (M7.1a):** added to the spec's PASS/FAIL. PASS needs every poll blocked and the VPN's address back afterwards; seeing only the VPN, or a reply with no address in it, proves nothing. One exposed address is FAIL regardless.
 - **IPv6 (M7.1a):** polled as well as IPv4, since a kill switch can miss it.
 - **Manual disconnect (M7.1b):** many VPN apps switch the kill switch off on a deliberate disconnect, so the FAIL text must say "exposed when disconnected this way".
+- **What counts as the VPN (M7.1b):** refused unless one clear IPv4 that isn't ISP, mobile or a saved home address, with a tunnel up or a vpn/hosting owner. An ISP or home IPv6 is left out, so the test reports it.
+- **Polling (M7.1b):** new connection for every request (no keep-alive). Connect error = blocked; any later failure or non-address reply = unreadable. Known gap: services are reached by name, so a DNS-only failure reads as blocked.
+- **Reconnect (M7.1b):** always asked, even after a FAIL; skipping it warns and still prints the result.
 
 ### Security hardening (M5.2c)
 
@@ -266,4 +269,5 @@ Resolve each one before (or during) the step in brackets.
 
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
 - [M7.3] README Limitations: recent macOS hides the Wi-Fi name (use `--label`); the Linux `nmcli`/`iwgetid` lookup is unverified on a real machine.
+- [M7.3] README Limitations: the kill-switch test can't tell a DNS-only failure from blocked traffic.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.

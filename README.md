@@ -76,6 +76,14 @@ vpnleakcheck history --clear    # deletes every run
 
 It is stored in `~/.local/share/vpnleakcheck/history.db`, readable only by you. Each run records the Wi-Fi name where the system allows it. Recent macOS versions hide it, so use `--label` there. An export holds real IP addresses, so take care where you share it.
 
+To test your VPN's kill switch, connect the VPN, then run:
+
+```bash
+vpnleakcheck killswitch
+```
+
+It asks you to disconnect, checks for 10 seconds whether anything still gets out (PASS, FAIL or INCONCLUSIVE; exit code 0, 1 or 2), then asks you to reconnect. It never changes your VPN itself. Many VPN apps turn the kill switch off when you disconnect yourself, so a FAIL doesn't show what happens after an unexpected drop.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.

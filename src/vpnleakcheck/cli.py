@@ -31,7 +31,14 @@ from vpnleakcheck.endpoints import Endpoints
 from vpnleakcheck.history import clear_history, history_path, read_runs, record_run
 from vpnleakcheck.history_export import to_export_csv, to_export_json
 from vpnleakcheck.json_output import to_json
-from vpnleakcheck.report import render_baseline, render_history, render_report
+from vpnleakcheck.killswitch import Outcome, judge, vpn_identity
+from vpnleakcheck.killswitch_poll import ROUNDS, wait_for_vpn, watch_disconnected
+from vpnleakcheck.report import (
+    render_baseline,
+    render_history,
+    render_killswitch,
+    render_report,
+)
 from vpnleakcheck.run import DEFAULT_TIMEOUT, RunResult, run
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import Verdict
@@ -47,6 +54,7 @@ EXIT_CODES = {
     Verdict.LOG_IN_FIRST: 2,  # can't judge yet
 }
 ERROR_EXIT = 3  # usage or internal error: no verdict was reached
+KILLSWITCH_EXIT_CODES = {Outcome.PASS: 0, Outcome.FAIL: 1, Outcome.INCONCLUSIVE: 2}
 
 
 def _print_version(value: bool) -> None:
@@ -205,6 +213,56 @@ def history_command(
             typer.echo(to_export_json(runs))
         case None:
             render_history(Console(), runs)
+
+
+@app.command("killswitch")
+def killswitch_command(
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", min=0.5, help="Seconds each request may take."),
+    ] = DEFAULT_TIMEOUT,
+) -> None:
+    """Test whether traffic is blocked when your VPN disconnects."""
+    providers, endpoints = _load_settings()
+    baselines, warning = read_baselines()
+    if warning:
+        typer.echo(f"Warning: {warning}", err=True)
+    console = Console()
+    outcome = _run_with_spinner(console, timeout, providers, endpoints, baselines)
+    try:
+        vpn = vpn_identity(outcome.results, baselines, providers)
+    except Refused as error:
+        _fail(str(error))
+    typer.echo(f"Recorded your VPN's address: {clean(', '.join(vpn.addresses))}")
+
+    try:
+        _pause("Now disconnect your VPN, then press Enter")
+    except typer.Abort:  # Ctrl-C, or no input to read
+        typer.echo("Test cancelled. Check that your VPN is connected.")
+        raise typer.Exit(ERROR_EXIT) from None
+    with console.status(f"Watching for {ROUNDS} seconds..."):
+        polls = watch_disconnected(vpn, endpoints, timeout)
+
+    # Whatever was seen, the user must not be left with the VPN off.
+    came_back = False
+    try:
+        _pause("Now reconnect your VPN, then press Enter")
+        with console.status("Waiting for your VPN..."):
+            came_back = wait_for_vpn(vpn, endpoints, timeout)
+    except typer.Abort:
+        typer.echo()
+    if came_back:
+        typer.echo("Your VPN is back.")
+    else:
+        typer.echo("Warning: your VPN's address hasn't come back. Check your VPN.")
+
+    result = judge(vpn, polls, came_back=came_back)
+    render_killswitch(console, result)
+    raise typer.Exit(KILLSWITCH_EXIT_CODES[result.outcome])
+
+
+def _pause(message: str) -> None:
+    typer.prompt(message, default="", show_default=False, prompt_suffix=" ")
 
 
 def _record(outcome: RunResult, when: datetime, label: str | None) -> None:
