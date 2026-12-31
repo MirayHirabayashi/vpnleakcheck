@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M6 Baseline and history
-**Current step:** M6.3b (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M6.3c (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -55,7 +55,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M6.2a `compare()` in `baseline.py` + verdict rules for matches, with table tests
 - [x] M6.2b Wire the comparison into the run, report and `--json`
 - [x] M6.3a `history.py`: SQLite storage (add a run, read newest first). Parameterised SQL only, folder `0700`, DB file `0600`, IPv6 cut to /64
-- [ ] M6.3b Record every run + `history` command with `--last` (M5.2c sanitiser on display; a failed write warns, never crashes)
+- [x] M6.3b Record every run + `history` command with `--last` (M5.2c sanitiser on display; a failed write warns, never crashes)
 - [ ] M6.3c `--export csv|json` with CSV-injection escaping (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows, runs `VACUUM`
 - [ ] M6.3d Network name: SSID where the OS allows it, else "unknown network"; optional `--label`
 
@@ -233,6 +233,8 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **One table (M6.3a):** `runs`, with check results as JSON in one column; no schema change for a new check field. Chosen over `runs` + `checks` tables. `PRAGMA user_version` marks the layout; a newer one is refused.
 - **History privacy (M6.3a):** IPv6 cut to /64. Check `reason` sentences aren't stored (they can quote full addresses); verdict reason codes are. A portal URL keeps only scheme and host, since its query can carry the device's MAC or IP.
 - **Network name (M6.3d, decided in M6.3a):** read the SSID where the OS allows it, else "unknown network", plus an optional `--label`. On macOS 15.7 `ipconfig` and `system_profiler` redact it and `networksetup` reports "not associated" (tested 2026-12-31). Rejected: `pyobjc` for Location Services (new dependency, unsure a terminal program gets the permission).
+- **Recording (M6.3b):** every normal run is saved after its output; a failure warns on stderr and keeps the verdict and exit code. `baseline` runs aren't recorded.
+- **History display (M6.3b):** one line per run (local time, verdict, network) with a note underneath (IPv4 owner, then what leaked or was in doubt), not a table, so narrow terminals keep it.
 
 ### Security hardening (M5.2c)
 

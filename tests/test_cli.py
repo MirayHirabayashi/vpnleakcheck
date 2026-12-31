@@ -19,6 +19,7 @@ from vpnleakcheck.baseline import Baseline, save_baseline
 from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.cli import app, entry
 from vpnleakcheck.endpoints import Endpoints
+from vpnleakcheck.history import history_path, read_runs
 from vpnleakcheck.result import CheckResult, Status
 from vpnleakcheck.run import RunResult
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
@@ -230,3 +231,56 @@ def test_crash_exits_three(
 
     assert run_entry(monkeypatch) == 3
     assert "boom" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_every_run_is_recorded(fake_run: list[float], args: list[str]) -> None:
+    runner.invoke(app, args)
+
+    [run] = read_runs()
+    assert run.verdict is Verdict.UNCERTAIN
+
+
+def test_a_broken_history_warns_and_keeps_the_verdict(
+    fake_run: list[float],
+) -> None:
+    history_path().parent.mkdir(parents=True)
+    history_path().write_text("not a database " * 20)
+
+    result = runner.invoke(app, ["--json"])
+
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["verdict"] == "UNCERTAIN"
+    assert "not saved to history" in result.stderr
+
+
+def test_history_lists_runs_and_runs_no_checks(fake_run: list[float]) -> None:
+    runner.invoke(app, [])
+    runner.invoke(app, [])
+
+    result = runner.invoke(app, ["history", "--last", "1"])
+
+    assert result.exit_code == 0
+    assert result.output.count("UNCERTAIN") == 1
+    assert len(fake_run) == 2
+
+
+def test_history_with_nothing_saved() -> None:
+    result = runner.invoke(app, ["history"])
+
+    assert result.exit_code == 0
+    assert "No runs recorded yet." in result.output
+
+
+def test_history_with_a_broken_database_fails() -> None:
+    history_path().parent.mkdir(parents=True)
+    history_path().write_text("not a database " * 20)
+
+    result = runner.invoke(app, ["history"])
+
+    assert result.exit_code == 3
+    assert "Error: can't read" in result.stderr
+
+
+def test_history_rejects_last_zero() -> None:
+    assert runner.invoke(app, ["history", "--last", "0"]).exit_code != 0

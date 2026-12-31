@@ -1,5 +1,6 @@
 """Command-line interface: the Typer app behind the `vpnleakcheck` command."""
 
+import sqlite3
 import sys
 import traceback
 from collections.abc import Mapping
@@ -25,8 +26,9 @@ from vpnleakcheck.baseline import (
 from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.config import load_user_endpoints, load_user_providers
 from vpnleakcheck.endpoints import Endpoints
+from vpnleakcheck.history import history_path, read_runs, record_run
 from vpnleakcheck.json_output import to_json
-from vpnleakcheck.report import render_baseline, render_report
+from vpnleakcheck.report import render_baseline, render_history, render_report
 from vpnleakcheck.run import DEFAULT_TIMEOUT, RunResult, run
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import Verdict
@@ -90,17 +92,11 @@ def main(
     baselines, warning = read_baselines()
     if warning:
         typer.echo(f"Warning: {warning}", err=True)
+    now = datetime.now(UTC)
     if as_json:
         # No spinner and no Rich: stdout holds the JSON and nothing else.
         outcome = run(timeout, providers, endpoints, baselines)
-        typer.echo(
-            to_json(
-                outcome.results,
-                outcome.verdict,
-                outcome.resolvers,
-                datetime.now(UTC),
-            )
-        )
+        typer.echo(to_json(outcome.results, outcome.verdict, outcome.resolvers, now))
     else:
         # Created here, not at import, so it writes to whatever stdout is
         # current (the test runner swaps it).
@@ -114,6 +110,8 @@ def main(
             # A broken file isn't "nothing saved": the warning covers that.
             suggest_baseline=not baselines and warning is None,
         )
+    # After the output, so a slow or broken database never holds it back.
+    _record(outcome, now)
     raise typer.Exit(EXIT_CODES[outcome.verdict.verdict])
 
 
@@ -159,6 +157,31 @@ def baseline_command(
         _fail(str(error))
     except (OSError, ValueError) as error:
         _fail(f"can't use {baselines_path()}: {error}")
+
+
+@app.command("history")
+def history_command(
+    last: Annotated[
+        int | None,
+        typer.Option("--last", min=1, help="Show only the newest N runs."),
+    ] = None,
+) -> None:
+    """List past runs, newest first."""
+    try:
+        runs = read_runs(last)
+    except (OSError, sqlite3.Error, ValueError) as error:
+        _fail(f"can't read {history_path()}: {error}")
+    render_history(Console(), runs)
+
+
+def _record(outcome: RunResult, when: datetime) -> None:
+    """Add the run to history. A failure warns and changes nothing else."""
+    try:
+        record_run(outcome.results, outcome.verdict, when)
+    except (OSError, sqlite3.Error, ValueError) as error:
+        message = clean(str(error), limit=200)
+        # stderr, so --json output stays valid JSON.
+        typer.echo(f"Warning: not saved to history: {message}", err=True)
 
 
 def _save(name: str, timeout: float, force: bool) -> None:

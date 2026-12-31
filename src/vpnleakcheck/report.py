@@ -10,6 +10,7 @@ verdict's reason codes, mapped to the check they are about.
 """
 
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 
 from rich.cells import cell_len
 from rich.console import Console, RenderableType
@@ -22,6 +23,7 @@ from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
+from vpnleakcheck.history import Run
 from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import (
@@ -184,6 +186,52 @@ def render_baseline(console: Console, name: str, baseline: Baseline) -> None:
         line = Text(f"{label.ljust(width)}{' ' * GAP}{value}")
         console.print(_indent(line, INDENT * 2))
     console.print()
+
+
+def render_history(console: Console, runs: Sequence[Run]) -> None:
+    """Print past runs, one line each with a note underneath."""
+    if not runs:
+        console.print("No runs recorded yet.")
+        return
+    verdict_width = max(len(verdict) for verdict in Verdict)
+    console.print()
+    for run in runs:
+        # Stored in UTC, shown in this computer's time zone.
+        when = datetime.fromisoformat(run.timestamp).astimezone()
+        start = f"{when:%Y-%m-%d %H:%M}{' ' * GAP}"
+        line = Text.assemble(
+            start,
+            (run.verdict.ljust(verdict_width), VERDICT_STYLE[run.verdict]),
+            " " * GAP,
+            clean(run.label or run.network),
+        )
+        console.print(_indent(line))
+        if note := _history_note(run):
+            console.print(_indent(Text(note, style="dim"), INDENT + len(start)))
+    console.print()
+
+
+def _history_note(run: Run) -> str:
+    """Whose address websites saw, then what leaked or what was in doubt."""
+    parts = []
+    owner = run.checks.get(IPV4_CHECK, {}).get("owner")
+    if owner:
+        parts.append(_owner_text(Owner(**owner)))
+    leaking = [
+        label
+        for name, label in ROWS.items()
+        if run.checks.get(name, {}).get("status") == Status.LEAK
+    ]
+    if leaking:
+        parts.append(f"leak: {', '.join(leaking)}")
+    elif run.verdict is not Verdict.PROTECTED:
+        # Stored reasons are plain strings; StrEnum keys match them.
+        parts += [
+            f"{ROWS[REASON_CHECK[reason]]}: {REASON_TEXT[reason]}"
+            for reason in run.reasons
+            if reason in REASON_CHECK
+        ]
+    return " · ".join(part for part in parts if part)
 
 
 def _indent(renderable: RenderableType, left: int = INDENT) -> Padding:
