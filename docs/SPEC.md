@@ -94,6 +94,8 @@ Level 2 adds a saved baseline of the user's real network, a kill-switch test, an
 
 **Kill-switch test**
 
+As built: IPv4 and IPv6 are both polled, and a third result, INCONCLUSIVE, covers a test that proved nothing (details in PROGRESS.md).
+
 Purpose: check whether traffic still leaves through the real network when the VPN drops.
 
 1. Record the current public IP with the VPN on.

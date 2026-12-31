@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M7 Kill switch, watch, release
-**Current step:** M7.1 (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M7.1b (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -60,7 +60,8 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M6.3d Network name: SSID where the OS allows it, else "unknown network"; optional `--label`
 
 ### M7 Kill switch, watch, release (Level 2 done)
-- [ ] M7.1 `killswitch` test
+- [x] M7.1a `killswitch.py`: decide PASS / FAIL / INCONCLUSIVE from what was polled, with tests
+- [ ] M7.1b `killswitch` command: record the VPN's address, prompt, poll IPv4 and IPv6 once a second for 10 s, confirm the reconnect. Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 error. Refuses if no VPN seems to be on; not saved to history
 - [ ] M7.2 `watch --interval`
 - [ ] M7.3 README with demo GIF
 - [ ] M7.4 Publish to PyPI
@@ -238,6 +239,13 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Export (M6.3c):** to stdout. CSV is one flat row per run with fixed columns, every cell quoted, control characters dropped and formula starts prefixed with `'`; JSON keeps raw values, as `--json` does.
 - **Clear (M6.3c):** `DELETE` then `VACUUM`, no confirmation (like `baseline --clear`), and not combinable with `--last` or `--export`.
 - **Network name (M6.3d):** `get_network_name()` in `checks/network.py`, a helper called only when a run is saved. macOS: `ipconfig getsummary` on the Wi-Fi device; Linux: `nmcli`, else `iwgetid`; absolute paths. `--label` is a root option, refused before a subcommand. The Linux commands are untested on a real machine.
+### M7 Kill switch, watch, release
+
+- **M7.1 split:** M7.1a the decision logic, M7.1b the command and its prompts.
+- **Telling the VPN's address apart (M7.1a):** same /24 (IPv6 /64) or same ASN as recorded is still the VPN, since WARP varies exit addresses. A different network with an unknown owner counts as exposed.
+- **INCONCLUSIVE (M7.1a):** added to the spec's PASS/FAIL. PASS needs every poll blocked and the VPN's address back afterwards; seeing only the VPN, or a reply with no address in it, proves nothing. One exposed address is FAIL regardless.
+- **IPv6 (M7.1a):** polled as well as IPv4, since a kill switch can miss it.
+- **Manual disconnect (M7.1b):** many VPN apps switch the kill switch off on a deliberate disconnect, so the FAIL text must say "exposed when disconnected this way".
 
 ### Security hardening (M5.2c)
 
