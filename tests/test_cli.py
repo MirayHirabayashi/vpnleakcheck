@@ -15,6 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from vpnleakcheck import cli
+from vpnleakcheck.baseline import Baseline, save_baseline
 from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.cli import app, entry
 from vpnleakcheck.endpoints import Endpoints
@@ -38,7 +39,12 @@ def fake_run(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Replace the real run; returns the list of timeouts it was called with."""
     calls: list[float] = []
 
-    def fake(timeout: float, providers: Providers, endpoints: Endpoints) -> RunResult:
+    def fake(
+        timeout: float,
+        providers: Providers,
+        endpoints: Endpoints,
+        baselines: dict[str, Baseline],
+    ) -> RunResult:
         calls.append(timeout)
         return OFFLINE
 
@@ -145,6 +151,43 @@ def test_broken_endpoints_file_warns_and_still_runs(
     assert "Warning: ignoring" in result.stderr
     assert "endpoints.json" in result.stderr
     assert fake_run == [5.0]
+
+
+HOME_NETWORK = Baseline(saved="2026-12-30", ipv4="73.15.20.30", asn=7922)
+
+
+def test_saved_baselines_reach_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    save_baseline("home", HOME_NETWORK)
+    seen: list[object] = []
+
+    def fake(*args: object) -> RunResult:
+        seen.append(args[3])
+        return OFFLINE
+
+    monkeypatch.setattr(cli, "run", fake)
+
+    result = runner.invoke(app, [])
+
+    assert seen == [{"home": HOME_NETWORK}]
+    assert "Tip:" not in result.output
+
+
+def test_report_suggests_a_baseline_when_none_is_saved(fake_run: list[float]) -> None:
+    result = runner.invoke(app, [])
+
+    assert "vpnleakcheck baseline" in result.output
+
+
+def test_broken_baselines_file_warns_and_still_runs(
+    fake_run: list[float], user_config: Path
+) -> None:
+    (user_config / "baselines.json").write_text("{", encoding="utf-8")
+
+    result = runner.invoke(app, [])
+
+    assert result.exit_code == 2
+    assert "Warning: ignoring" in result.stderr
+    assert "Tip:" not in result.output
 
 
 def run_entry(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:

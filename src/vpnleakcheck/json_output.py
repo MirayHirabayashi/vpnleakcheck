@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Status
-from vpnleakcheck.verdict import LEAK_REASONS, REASON_CHECK, VerdictResult
+from vpnleakcheck.verdict import VerdictResult, leaking_checks
 
 
 def to_json(
@@ -24,10 +24,11 @@ def to_json(
     """Serialise one run. `timestamp` must be timezone-aware."""
     # Checks never mark themselves as leaking (that takes the verdict's view of
     # all of them), so do it here, matching the report's LEAK badges.
-    leaking = {REASON_CHECK[r] for r in verdict.reasons if r in LEAK_REASONS}
+    leaking = leaking_checks(verdict)
     document = {
         "verdict": verdict.verdict,
         "reasons": verdict.reasons,
+        "matches": [asdict(match) for match in verdict.matches],
         "checks": {
             check.name: {
                 "status": Status.LEAK if check.name in leaking else check.status,

@@ -6,11 +6,12 @@ only see the finished `CheckResult`s.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 
 import httpx
 
+from vpnleakcheck.baseline import Baseline, compare
 from vpnleakcheck.checks.captive_portal import (
     CAPTIVE_PORTAL_CHECK,
     check_captive_portal,
@@ -95,6 +96,7 @@ async def run_checks(
     timeout: float = DEFAULT_TIMEOUT,
     providers: Providers | None = None,
     endpoints: Endpoints | None = None,
+    baselines: Mapping[str, Baseline] | None = None,
     interfaces: Callable[[], CheckResult] = check_interfaces,
     configured: Callable[[], list[ConfiguredResolver]] = get_configured_resolvers,
 ) -> RunResult:
@@ -103,7 +105,8 @@ async def run_checks(
     No stage (a check, or an owner lookup) waits longer than `timeout`
     seconds, so the run ends within about twice that. The caller owns `client`
     and `resolver`. `providers` are the classification rules and `endpoints`
-    the services to ask (None: the built-in ones). `interfaces` and
+    the services to ask (None: the built-in ones). `baselines` are the saved
+    networks to compare with (none: no comparison). `interfaces` and
     `configured` exist so tests can pass fakes.
     """
     services = endpoints or Endpoints()
@@ -138,14 +141,22 @@ async def run_checks(
     )
 
     results = (interface_result, portal, ipv4, ipv6, dns)
+    # None, not (), when nothing is saved: the verdict only says "verified"
+    # after a real comparison.
+    matches = compare(results, baselines, providers) if baselines else None
     return RunResult(
         results=results,
-        verdict=decide(results, resolvers),
+        verdict=decide(results, resolvers, matches),
         resolvers=tuple(resolvers),
     )
 
 
-def run(timeout: float, providers: Providers, endpoints: Endpoints) -> RunResult:
+def run(
+    timeout: float,
+    providers: Providers,
+    endpoints: Endpoints,
+    baselines: Mapping[str, Baseline] | None = None,
+) -> RunResult:
     """Run every check with real network access. Called by the CLI."""
 
     async def go() -> RunResult:
@@ -158,6 +169,7 @@ def run(timeout: float, providers: Providers, endpoints: Endpoints) -> RunResult
                 timeout=timeout,
                 providers=providers,
                 endpoints=endpoints,
+                baselines=baselines,
             )
 
     return asyncio.run(go())

@@ -16,7 +16,7 @@ from rich.console import Console, RenderableType
 from rich.padding import Padding
 from rich.text import Text
 
-from vpnleakcheck.baseline import Baseline
+from vpnleakcheck.baseline import Baseline, Match, MatchKind
 from vpnleakcheck.checks.captive_portal import CAPTIVE_PORTAL_CHECK
 from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
@@ -25,11 +25,11 @@ from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import (
-    LEAK_REASONS,
     REASON_CHECK,
     Reason,
     Verdict,
     VerdictResult,
+    leaking_checks,
 )
 
 INDENT = 2  # spaces before every line of the report
@@ -72,6 +72,15 @@ REASON_TEXT: dict[Reason, str] = {
     Reason.VPN_INTERFACE_NOT_FOUND: "none seen, but the IPv4 is a VPN's (router VPN?)",
 }
 
+# What a baseline match says on its row. {} is the network(s) it matched.
+MATCH_TEXT: dict[MatchKind, str] = {
+    MatchKind.IPV4: "the IPv4 address of your {}",
+    MatchKind.ASN: "same provider as your {}",
+    MatchKind.IPV6_PREFIX: "the IPv6 prefix of your {}",
+    MatchKind.RESOLVER: "the DNS resolver of your {}",
+}
+BASELINE_TIP = "Tip: at home with the VPN off, run 'vpnleakcheck baseline'."
+
 # Reasons that only add a note and never make a row look wrong.
 NOTE_REASONS = {Reason.VPN_INTERFACE_NOT_FOUND}
 
@@ -107,6 +116,8 @@ def render_report(
     results: Iterable[CheckResult],
     verdict: VerdictResult,
     resolvers: Sequence[ConfiguredResolver] = (),
+    *,
+    suggest_baseline: bool = False,
 ) -> None:
     """Print the full report for one run to `console`."""
     by_name = {result.name: result for result in results}
@@ -147,6 +158,9 @@ def render_report(
     if fix:
         console.print()
         console.print(_indent(Text(fix)))
+    if suggest_baseline:
+        console.print()
+        console.print(_indent(Text(BASELINE_TIP, style="dim")))
     console.print()
 
 
@@ -185,7 +199,7 @@ def _headline(verdict: VerdictResult) -> Text:
         case Verdict.NOT_PROTECTED:
             summary = "websites can see your real network"
         case Verdict.LEAKING:
-            rows = {REASON_CHECK[r] for r in verdict.reasons}
+            rows = leaking_checks(verdict)
             leaking = [
                 part
                 for part, row in (("DNS", DNS_CHECK), ("IPv6", IPV6_CHECK))
@@ -198,7 +212,10 @@ def _headline(verdict: VerdictResult) -> Text:
             summary = "some checks couldn't confirm your VPN is working"
         case Verdict.LOG_IN_FIRST:
             summary = "log in to this Wi-Fi first"
-    return Text(f"{verdict.verdict}: {summary}", style=VERDICT_STYLE[verdict.verdict])
+    label = str(verdict.verdict)
+    if Reason.BASELINE_VERIFIED in verdict.reasons:
+        label += " (verified)"
+    return Text(f"{label}: {summary}", style=VERDICT_STYLE[verdict.verdict])
 
 
 def _value_text(check: CheckResult) -> str:
@@ -234,12 +251,14 @@ def _owner_text(owner: Owner | None) -> str:
 
 def _badge_and_note(check: CheckResult, verdict: VerdictResult) -> tuple[Text, Text]:
     """The status badge and the short note for one row."""
-    reasons = [r for r in verdict.reasons if REASON_CHECK[r] == check.name]
-    note = "; ".join(REASON_TEXT[r] for r in reasons)
+    # .get: baseline reasons have no fixed row; their notes come from matches.
+    reasons = [r for r in verdict.reasons if REASON_CHECK.get(r) == check.name]
+    matches = [m for m in verdict.matches if m.check == check.name]
+    note = "; ".join([REASON_TEXT[r] for r in reasons] + _match_notes(matches))
 
     if verdict.verdict is Verdict.LOG_IN_FIRST and check.name != CAPTIVE_PORTAL_CHECK:
         badge = "not trusted"  # behind a portal the other checks mean little
-    elif any(r in LEAK_REASONS for r in reasons):
+    elif check.name in leaking_checks(verdict):
         badge = "LEAK"
     elif check.status is Status.UNAVAILABLE:
         badge = "unavailable"
@@ -252,6 +271,20 @@ def _badge_and_note(check: CheckResult, verdict: VerdictResult) -> tuple[Text, T
     if not note and check.status in (Status.UNAVAILABLE, Status.WARNING):
         note = clean(check.reason)
     return Text(badge, style=BADGE_STYLE[badge]), Text(note, style="dim")
+
+
+def _match_notes(matches: Sequence[Match]) -> list[str]:
+    """One note per kind of match, naming every network it applies to.
+
+    Names need no cleaning: baseline.check_name allows only safe characters.
+    """
+    notes = []
+    for kind, text in MATCH_TEXT.items():
+        names = [f"'{m.baseline}'" for m in matches if m.kind is kind]
+        if names:
+            noun = "network" if len(names) == 1 else "networks"
+            notes.append(text.format(f"{' and '.join(names)} {noun}"))
+    return notes
 
 
 def _resolvers_line(resolvers: Sequence[ConfiguredResolver]) -> Text:
@@ -275,7 +308,7 @@ def _fix(verdict: VerdictResult) -> str:
         case Verdict.NOT_PROTECTED:
             return f"Fix: connect your VPN (or check it really connected), {AGAIN}"
         case Verdict.LEAKING:
-            rows = {REASON_CHECK[r] for r in verdict.reasons}
+            rows = leaking_checks(verdict)
             fixes = [
                 fix
                 for row, fix in ((DNS_CHECK, DNS_FIX), (IPV6_CHECK, IPV6_FIX))

@@ -3,6 +3,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+from vpnleakcheck.baseline import Match, MatchKind
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.json_output import to_json
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
@@ -62,3 +63,21 @@ def test_a_doubt_does_not_change_the_status() -> None:
     doubt = VerdictResult(Verdict.UNCERTAIN, (Reason.DNS_OWNER_UNKNOWN,))
 
     assert parsed(doubt)["checks"]["dns"]["status"] == "ok"
+
+
+def test_matches_are_listed_and_mark_their_check_as_a_leak() -> None:
+    match = Match(MatchKind.RESOLVER, "dns", "home")
+    verdict = VerdictResult(
+        Verdict.LEAKING, (Reason.BASELINE_MATCH_RESOLVER,), (match,)
+    )
+
+    document = parsed(verdict)
+
+    assert document["matches"] == [
+        {"kind": "baseline_match_resolver", "check": "dns", "baseline": "home"}
+    ]
+    assert document["checks"]["dns"]["status"] == "leak"
+
+
+def test_matches_is_an_empty_list_without_a_match() -> None:
+    assert parsed()["matches"] == []

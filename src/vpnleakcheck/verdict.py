@@ -136,6 +136,16 @@ _VPN_LIKE = {Classification.VPN_HOSTING, Classification.PUBLIC_DNS}
 _EXPOSED = {Classification.ISP_RESIDENTIAL, Classification.MOBILE}
 
 
+def leaking_checks(result: VerdictResult) -> set[str]:
+    """The checks this verdict blames: the report's LEAK badges and --json's "leak".
+
+    A baseline reason code can belong to any of three checks, so for matches the
+    check comes from the Match itself, not from REASON_CHECK.
+    """
+    blamed = {REASON_CHECK[r] for r in result.reasons if r in LEAK_REASONS}
+    return blamed | {match.check for match in result.matches}
+
+
 def decide(
     results: Iterable[CheckResult],
     resolvers: Sequence[ConfiguredResolver] = (),

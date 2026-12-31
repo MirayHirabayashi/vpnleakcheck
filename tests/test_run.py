@@ -15,6 +15,7 @@ import dns.resolver
 import httpx
 import respx
 
+from vpnleakcheck.baseline import Baseline
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.config import load_user_providers
 from vpnleakcheck.endpoints import (
@@ -28,7 +29,7 @@ from vpnleakcheck.endpoints import (
 )
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.run import RunResult, run_checks
-from vpnleakcheck.verdict import Verdict
+from vpnleakcheck.verdict import Reason, Verdict
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -107,6 +108,7 @@ def run(
     interface: CheckResult = TUNNEL_UP,
     resolver: object | None = None,
     timeout: float = 5.0,
+    baselines: dict[str, Baseline] | None = None,
 ) -> RunResult:
     async def go() -> RunResult:
         async with httpx.AsyncClient() as client:
@@ -114,6 +116,7 @@ def run(
                 client,
                 resolver or FakeResolver(resolver_ip),
                 timeout=timeout,
+                baselines=baselines,
                 interfaces=lambda: interface,
                 configured=lambda: CONFIGURED,
             )
@@ -349,3 +352,27 @@ def test_user_endpoints_are_the_ones_asked() -> None:
     assert probe.called
     assert asked == ["who.example.com"]
     assert outcome.verdict.verdict == Verdict.PROTECTED
+
+
+@respx.mock
+def test_vpn_run_that_matches_no_baseline_is_verified() -> None:
+    mock_network(VPN_IP, {VPN_IP: M247, VPN_RESOLVER: M247})
+    home = Baseline(saved="2026-12-30", ipv4=HOME_IP, asn=COMCAST[0])
+
+    outcome = run(VPN_RESOLVER, baselines={"home": home})
+
+    assert outcome.verdict.verdict == Verdict.PROTECTED
+    assert Reason.BASELINE_VERIFIED in outcome.verdict.reasons
+
+
+@respx.mock
+def test_home_address_is_matched_against_the_baseline() -> None:
+    mock_network(HOME_IP, {HOME_IP: COMCAST, VPN_RESOLVER: M247})
+    home = Baseline(saved="2026-12-30", ipv4=HOME_IP, asn=COMCAST[0])
+
+    outcome = run(VPN_RESOLVER, baselines={"home": home})
+
+    assert outcome.verdict.verdict == Verdict.NOT_PROTECTED
+    assert {(m.check, m.baseline) for m in outcome.verdict.matches} == {
+        ("ipv4", "home")
+    }

@@ -2,6 +2,7 @@
 
 import sys
 import traceback
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from importlib.metadata import version
 from typing import Annotated, NoReturn
@@ -11,12 +12,14 @@ from rich.console import Console
 
 from vpnleakcheck.baseline import (
     DEFAULT_NAME,
+    Baseline,
     Refused,
     baselines_path,
     check_name,
     clear_baseline,
     fingerprint,
     load_baselines,
+    read_baselines,
     save_baseline,
 )
 from vpnleakcheck.checks.ownership import Providers
@@ -84,9 +87,12 @@ def main(
         return
 
     providers, endpoints = _load_settings()
+    baselines, warning = read_baselines()
+    if warning:
+        typer.echo(f"Warning: {warning}", err=True)
     if as_json:
         # No spinner and no Rich: stdout holds the JSON and nothing else.
-        outcome = run(timeout, providers, endpoints)
+        outcome = run(timeout, providers, endpoints, baselines)
         typer.echo(
             to_json(
                 outcome.results,
@@ -99,8 +105,15 @@ def main(
         # Created here, not at import, so it writes to whatever stdout is
         # current (the test runner swaps it).
         console = Console()
-        outcome = _run_with_spinner(console, timeout, providers, endpoints)
-        render_report(console, outcome.results, outcome.verdict, outcome.resolvers)
+        outcome = _run_with_spinner(console, timeout, providers, endpoints, baselines)
+        render_report(
+            console,
+            outcome.results,
+            outcome.verdict,
+            outcome.resolvers,
+            # A broken file isn't "nothing saved": the warning covers that.
+            suggest_baseline=not baselines and warning is None,
+        )
     raise typer.Exit(EXIT_CODES[outcome.verdict.verdict])
 
 
@@ -208,12 +221,16 @@ def _load_settings() -> tuple[Providers, Endpoints]:
 
 
 def _run_with_spinner(
-    console: Console, timeout: float, providers: Providers, endpoints: Endpoints
+    console: Console,
+    timeout: float,
+    providers: Providers,
+    endpoints: Endpoints,
+    baselines: Mapping[str, Baseline] | None = None,
 ) -> RunResult:
     # The spinner disappears when the block ends. On a non-terminal (a pipe, a
     # test) Rich shows nothing.
     with console.status("Checking your connection..."):
-        return run(timeout, providers, endpoints)
+        return run(timeout, providers, endpoints, baselines)
 
 
 def entry() -> None:

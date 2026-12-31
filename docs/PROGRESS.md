@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M6 Baseline and history
-**Current step:** M6.2b (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M6.3 (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -53,7 +53,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M6.1a `baseline.py`: `Baseline` shape, save / load / clear by name. Security: dirs `0700`, files `0600`, atomic write (temp file + `os.replace`), IPv6 cut to /64 in one tested function, `json` only + validation, a broken file warns instead of crashing
 - [x] M6.1b `baseline` command: collect the fingerprint, confirm, refuse when a VPN is on (`--force`), `--name`, `--show`, `--clear`
 - [x] M6.2a `compare()` in `baseline.py` + verdict rules for matches, with table tests
-- [ ] M6.2b Wire the comparison into the run, report and `--json`
+- [x] M6.2b Wire the comparison into the run, report and `--json`
 - [ ] M6.3 SQLite history + `history` command, `--last`, `--export`, `--clear`. Security: the SSID is attacker-chosen, so use parameterised SQL only, the M5.2c sanitiser on display, CSV-injection escaping on export (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows and runs `VACUUM`; DB file `0600`
 
 ### M7 Kill switch, watch, release (Level 2 done)
@@ -222,6 +222,9 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Matching (M6.2a):** `compare(results, baselines)` returns `Match(kind, check, baseline)`; every saved baseline is compared. A resolver address counts only if an ASN is known (from this run or the baseline) and it isn't public DNS.
 - **Home IPv4 match (M6.2a):** NOT PROTECTED, whatever the owner is classed as, since websites see the home network. Chosen over the spec's LEAKING while a VPN is up. IPv6 or DNS matches with a VPN active are LEAKING. SPEC.md updated.
 - **Verdict names (M6.2a):** unchanged, so scripts don't break. Matches add `baseline_match_*` reason codes; a PROTECTED run compared without a match adds `baseline_verified`. `VerdictResult.matches` says which check and which baseline, since one code can apply to several rows.
+- **Wiring (M6.2b):** the CLI reads `baselines.json` and passes it through `run()` to `run_checks()`; a broken file warns on stderr and the run goes on without comparing. No baselines means `matches=None`, so the run is never called verified.
+- **Showing matches (M6.2b):** the row's note names what matched and which network (`same provider as your 'home' network`). "(verified)" is added to the report headline only. With nothing saved, the report ends with a one-line tip. `--json` has an always-present `matches` list. Only matches that decided the verdict appear, like reasons.
+- **Which row leaks (M6.2b):** `leaking_checks()` in `verdict.py` is the one answer for the report and `--json`, since a baseline reason code can belong to any of three rows.
 
 ### Security hardening (M5.2c)
 

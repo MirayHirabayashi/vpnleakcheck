@@ -9,8 +9,10 @@ import io
 import pytest
 from rich.console import Console
 
+from vpnleakcheck.baseline import Match, MatchKind
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
 from vpnleakcheck.report import (
+    MATCH_TEXT,
     NOTE_REASONS,
     REASON_TEXT,
     ROWS,
@@ -84,8 +86,10 @@ def note(output: str, label: str) -> str:
 def test_every_reason_has_a_row_and_a_note() -> None:
     # Baseline reasons get their rows and notes in M6.2b.
     reasons = {r for r in Reason if not r.startswith("baseline_")}
-    assert set(REASON_CHECK) == reasons
-    assert set(REASON_TEXT) == reasons
+    # Baseline reasons have no fixed row: their notes come from the matches.
+    baseline_reasons = {r for r in Reason if r.value.startswith("baseline_")}
+    assert set(REASON_CHECK) == reasons - baseline_reasons
+    assert set(REASON_TEXT) == reasons - baseline_reasons
     assert set(REASON_CHECK.values()) <= set(ROWS)
     assert not LEAK_REASONS & NOTE_REASONS
 
@@ -342,3 +346,34 @@ def test_hostile_owner_name_is_cleaned_and_capped() -> None:
     assert "Evil LEAK  ok" in line
     assert "…" in line
     assert "x" * 101 not in line
+
+
+def test_every_match_kind_has_a_note() -> None:
+    assert set(MATCH_TEXT) == set(MatchKind)
+    assert {kind.value for kind in MatchKind} <= {r.value for r in Reason}
+
+
+def test_home_match_marks_its_row_and_names_the_networks() -> None:
+    verdict = VerdictResult(
+        Verdict.LEAKING,
+        (Reason.BASELINE_MATCH_ASN,),
+        (
+            Match(MatchKind.ASN, "dns", "home"),
+            Match(MatchKind.ASN, "dns", "hotspot"),
+        ),
+    )
+
+    output = render(PROTECTED_RUN, verdict)
+
+    assert "LEAKING: your DNS bypasses the VPN" in output
+    assert "LEAK" in row(output, "DNS resolver")
+    assert "same provider as your 'home' and 'hotspot' networks" in output
+    assert "DNS protection" in output  # the DNS fix
+
+
+def test_verified_run_says_so_in_the_headline() -> None:
+    verdict = VerdictResult(Verdict.PROTECTED, (Reason.BASELINE_VERIFIED,))
+
+    output = render(PROTECTED_RUN, verdict)
+
+    assert "PROTECTED (verified): your traffic goes through the VPN" in output

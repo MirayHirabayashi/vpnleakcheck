@@ -62,7 +62,7 @@ vpnleakcheck baseline --show
 vpnleakcheck baseline --clear          # deletes "home"
 ```
 
-It refuses to save while a VPN seems to be on (`--force` overrides). It is stored in `~/.config/vpnleakcheck/baselines.json`, readable only by you: your public IPv4 address, the first half of your IPv6 address, your provider and your DNS resolver. The normal run doesn't compare against it yet.
+It refuses to save while a VPN seems to be on (`--force` overrides). It is stored in `~/.config/vpnleakcheck/baselines.json`, readable only by you: your public IPv4 address, the first half of your IPv6 address, your provider and your DNS resolver. Every normal run then compares against it: a match with your own network is reported as a leak, and a clean run reads `PROTECTED (verified)`. `--json` lists what matched under `matches`.
 
 ## Development
 
