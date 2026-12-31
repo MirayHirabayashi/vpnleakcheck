@@ -84,7 +84,7 @@ Level 2 adds a saved baseline of the user's real network, a kill-switch test, an
 - `vpnleakcheck killswitch` runs the kill-switch test.
 - `vpnleakcheck history` lists past runs; `--last N` limits rows; `--export csv|json`.
 - `vpnleakcheck --label TEXT` names the place in history, for when the Wi-Fi name is hidden.
-- `vpnleakcheck watch --interval 30` re-runs checks every N seconds and alerts only when the verdict changes.
+- `vpnleakcheck watch --interval 30` re-runs checks every N seconds and alerts only when the verdict or the set of leaks changes. A single UNCERTAIN round is ignored, and history gets only the first result and the changes.
 
 **Baseline**
 

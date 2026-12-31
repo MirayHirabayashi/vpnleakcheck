@@ -9,7 +9,7 @@ nothing. A check never marks itself as a leak (an ISP resolver comes back
 verdict's reason codes, mapped to the check they are about.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from datetime import datetime
 
 from rich.cells import cell_len
@@ -244,7 +244,18 @@ def render_history(console: Console, runs: Sequence[Run]) -> None:
             _place(run),
         )
         console.print(_indent(line))
-        if note := _history_note(run):
+        owner = run.checks.get(IPV4_CHECK, {}).get("owner")
+        note = _summary(
+            run.verdict,
+            run.reasons,
+            owner=Owner(**owner) if owner else None,
+            leaking={
+                name
+                for name, check in run.checks.items()
+                if check.get("status") == Status.LEAK
+            },
+        )
+        if note:
             console.print(_indent(Text(note, style="dim"), INDENT + len(start)))
     console.print()
 
@@ -258,27 +269,46 @@ def _place(run: Run) -> str:
     return label if run.network == UNKNOWN_NETWORK else f"{label} ({network})"
 
 
-def _history_note(run: Run) -> str:
+def _summary(
+    verdict: Verdict,
+    reasons: Iterable[str],
+    *,
+    owner: Owner | None,
+    leaking: Container[str],
+) -> str:
     """Whose address websites saw, then what leaked or what was in doubt."""
-    parts = []
-    owner = run.checks.get(IPV4_CHECK, {}).get("owner")
-    if owner:
-        parts.append(_owner_text(Owner(**owner)))
-    leaking = [
-        label
-        for name, label in ROWS.items()
-        if run.checks.get(name, {}).get("status") == Status.LEAK
-    ]
-    if leaking:
-        parts.append(f"leak: {', '.join(leaking)}")
-    elif run.verdict is not Verdict.PROTECTED:
-        # Stored reasons are plain strings; StrEnum keys match them.
+    parts = [_owner_text(owner)]
+    leaks = [label for name, label in ROWS.items() if name in leaking]
+    if leaks:
+        parts.append(f"leak: {', '.join(leaks)}")
+    elif verdict is not Verdict.PROTECTED:
+        # Reasons read back from history are plain strings; StrEnum keys match.
         parts += [
             f"{ROWS[REASON_CHECK[reason]]}: {REASON_TEXT[reason]}"
-            for reason in run.reasons
+            for reason in reasons
             if reason in REASON_CHECK
         ]
     return " · ".join(part for part in parts if part)
+
+
+def render_watch_line(
+    console: Console,
+    when: datetime,
+    results: Iterable[CheckResult],
+    verdict: VerdictResult,
+) -> None:
+    """One change seen by `watch`: the time and verdict, with a note underneath."""
+    start = f"{when:%H:%M:%S}{' ' * GAP}"
+    style = VERDICT_STYLE[verdict.verdict]
+    console.print(_indent(Text.assemble(start, (verdict.verdict, style))))
+    note = _summary(
+        verdict.verdict,
+        verdict.reasons,
+        owner=next((r.owner for r in results if r.name == IPV4_CHECK), None),
+        leaking=leaking_checks(verdict),
+    )
+    if note:
+        console.print(_indent(Text(note, style="dim"), INDENT + len(start)))
 
 
 def _indent(renderable: RenderableType, left: int = INDENT) -> Padding:

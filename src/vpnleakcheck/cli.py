@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from importlib.metadata import version
+from time import sleep
 from typing import Annotated, NoReturn
 
 import typer
@@ -38,10 +39,12 @@ from vpnleakcheck.report import (
     render_history,
     render_killswitch,
     render_report,
+    render_watch_line,
 )
 from vpnleakcheck.run import DEFAULT_TIMEOUT, RunResult, run
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import Verdict
+from vpnleakcheck.watch import ChangeTracker, OwnerCache, state_of
 
 app = typer.Typer(add_completion=False)
 
@@ -263,6 +266,48 @@ def killswitch_command(
 
 def _pause(message: str) -> None:
     typer.prompt(message, default="", show_default=False, prompt_suffix=" ")
+
+
+@app.command("watch")
+def watch_command(
+    interval: Annotated[
+        float,
+        typer.Option("--interval", min=10, help="Seconds to wait between rounds."),
+    ] = 30,
+    timeout: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            min=0.5,
+            help="Seconds each check or ownership lookup may take.",
+        ),
+    ] = DEFAULT_TIMEOUT,
+) -> None:
+    """Keep checking, and speak up only when something changes."""
+    providers, endpoints = _load_settings()
+    baselines, warning = read_baselines()
+    if warning:
+        typer.echo(f"Warning: {warning}", err=True)
+    console = Console()
+    cache, tracker = OwnerCache(), ChangeTracker()
+    typer.echo(f"Checking every {interval:g} s. Press Ctrl-C to stop.")
+
+    first = True
+    try:
+        while True:
+            outcome = run(timeout, providers, endpoints, baselines, cache.lookup)
+            if tracker.update(state_of(outcome.verdict)):
+                now = datetime.now(UTC)
+                if not first:
+                    console.bell()  # silent when the output isn't a terminal
+                render_watch_line(
+                    console, now.astimezone(), outcome.results, outcome.verdict
+                )
+                _record(outcome, now, None)
+                first = False
+            sleep(interval)
+    except KeyboardInterrupt:  # how a watch is meant to end
+        typer.echo("Stopped.")
 
 
 def _record(outcome: RunResult, when: datetime, label: str | None) -> None:

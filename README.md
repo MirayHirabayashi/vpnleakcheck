@@ -84,6 +84,15 @@ vpnleakcheck killswitch
 
 It asks you to disconnect, checks for 10 seconds whether anything still gets out (PASS, FAIL or INCONCLUSIVE; exit code 0, 1 or 2), then asks you to reconnect. It never changes your VPN itself. Many VPN apps turn the kill switch off when you disconnect yourself, so a FAIL doesn't show what happens after an unexpected drop.
 
+To keep an eye on a network while you work:
+
+```bash
+vpnleakcheck watch                 # checks every 30 seconds
+vpnleakcheck watch --interval 60   # at least 10
+```
+
+It prints a line and rings the terminal bell when the verdict or what's leaking changes; a single UNCERTAIN round is ignored. History gets the first result and each change. Press Ctrl-C to stop.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
