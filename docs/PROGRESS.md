@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M7 Kill switch, watch, release
-**Current step:** M7.2 (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M7.2b (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -62,7 +62,8 @@ Each milestone is split into small steps. One step = one small change I can read
 ### M7 Kill switch, watch, release (Level 2 done)
 - [x] M7.1a `killswitch.py`: decide PASS / FAIL / INCONCLUSIVE from what was polled, with tests
 - [x] M7.1b `killswitch` command: record the VPN's address, prompt, poll IPv4 and IPv6 once a second for 10 s, confirm the reconnect. Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 error. Refuses if no VPN seems to be on; not saved to history
-- [ ] M7.2 `watch --interval`
+- [x] M7.2a `watch.py`: owner cache and "is this news?" logic; `run()` takes an owner lookup
+- [ ] M7.2b `watch --interval` command: the loop, timestamped lines with a terminal bell, history on the first result and each change. Interval at least 10 s; Ctrl-C exits 0
 - [ ] M7.3 README with demo GIF
 - [ ] M7.4 Publish to PyPI
 
@@ -249,6 +250,10 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **What counts as the VPN (M7.1b):** refused unless one clear IPv4 that isn't ISP, mobile or a saved home address, with a tunnel up or a vpn/hosting owner. An ISP or home IPv6 is left out, so the test reports it.
 - **Polling (M7.1b):** new connection for every request (no keep-alive). Connect error = blocked; any later failure or non-address reply = unreadable. Known gap: services are reached by name, so a DNS-only failure reads as blocked.
 - **Reconnect (M7.1b):** always asked, even after a FAIL; skipping it warns and still prints the result.
+- **M7.2 split:** M7.2a the cache and change logic, M7.2b the command and loop.
+- **What is news (M7.2a):** a different verdict or a different set of leaking checks. UNCERTAIN must show two rounds in a row, since one slow lookup causes it; everything else is immediate.
+- **Owner cache (M7.2a):** in memory, keeps only answers with an ASN; failures are retried each round. Replaces the note in "Owner caching in watch".
+- **Alerts and history (M7.2b):** timestamped line plus terminal bell, no desktop notifications (platform-specific). History gets the first result and each change, not every round (about 2,900 rows a day at 30 s); the spec's "every run" is narrowed for `watch`.
 
 ### Security hardening (M5.2c)
 

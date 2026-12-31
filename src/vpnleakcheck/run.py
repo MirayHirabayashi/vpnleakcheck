@@ -27,10 +27,13 @@ from vpnleakcheck.checks.ownership import Providers, classify, lookup_owner
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK, check_ipv4, check_ipv6
 from vpnleakcheck.checks.resolvers import ConfiguredResolver, get_configured_resolvers
 from vpnleakcheck.endpoints import Endpoints
-from vpnleakcheck.result import CheckResult, Status
+from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.verdict import VerdictResult, decide
 
 DEFAULT_TIMEOUT = 5.0  # seconds; the CLI's --timeout default
+
+# lookup_owner, or something that stands in for it (watch passes a cache).
+OwnerLookup = Callable[[httpx.AsyncClient, str, float], Awaitable[Owner | None]]
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,7 @@ async def _with_owner(
     check: Awaitable[CheckResult],
     seconds: float,
     providers: Providers | None,
+    lookup: OwnerLookup,
 ) -> CheckResult:
     """Run `check`, then add the owner and class of the IP it found.
 
@@ -83,7 +87,7 @@ async def _with_owner(
     result = await _within(name, check, seconds)
     if result.value is None:
         return result
-    owner = await lookup_owner(client, result.value, seconds)
+    owner = await lookup(client, result.value, seconds)
     if owner is None:
         return result
     return replace(result, owner=owner, classification=classify(owner, providers))
@@ -99,6 +103,7 @@ async def run_checks(
     baselines: Mapping[str, Baseline] | None = None,
     interfaces: Callable[[], CheckResult] = check_interfaces,
     configured: Callable[[], list[ConfiguredResolver]] = get_configured_resolvers,
+    lookup: OwnerLookup = lookup_owner,
 ) -> RunResult:
     """Run every check at once, add owners, and decide the verdict.
 
@@ -106,8 +111,8 @@ async def run_checks(
     seconds, so the run ends within about twice that. The caller owns `client`
     and `resolver`. `providers` are the classification rules and `endpoints`
     the services to ask (None: the built-in ones). `baselines` are the saved
-    networks to compare with (none: no comparison). `interfaces` and
-    `configured` exist so tests can pass fakes.
+    networks to compare with (none: no comparison). `lookup` finds an IP's
+    owner. `interfaces` and `configured` exist so tests can pass fakes.
     """
     services = endpoints or Endpoints()
     # Reading local interfaces is instant, so it runs directly.
@@ -122,10 +127,20 @@ async def run_checks(
             timeout,
         ),
         _with_owner(
-            client, IPV4_CHECK, check_ipv4(client, services.ipv4), timeout, providers
+            client,
+            IPV4_CHECK,
+            check_ipv4(client, services.ipv4),
+            timeout,
+            providers,
+            lookup,
         ),
         _with_owner(
-            client, IPV6_CHECK, check_ipv6(client, services.ipv6), timeout, providers
+            client,
+            IPV6_CHECK,
+            check_ipv6(client, services.ipv6),
+            timeout,
+            providers,
+            lookup,
         ),
         _with_owner(
             client,
@@ -133,6 +148,7 @@ async def run_checks(
             check_dns(resolver, services.dns_whoami_name),
             timeout,
             providers,
+            lookup,
         ),
         # Runs a command (scutil / resolvectl), which blocks: give it a thread
         # so the network checks keep going meanwhile. No deadline here: a
@@ -156,6 +172,7 @@ def run(
     providers: Providers,
     endpoints: Endpoints,
     baselines: Mapping[str, Baseline] | None = None,
+    lookup: OwnerLookup = lookup_owner,
 ) -> RunResult:
     """Run every check with real network access. Called by the CLI."""
 
@@ -170,6 +187,7 @@ def run(
                 providers=providers,
                 endpoints=endpoints,
                 baselines=baselines,
+                lookup=lookup,
             )
 
     return asyncio.run(go())
