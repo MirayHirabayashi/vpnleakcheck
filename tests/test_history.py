@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from vpnleakcheck.history import history_path, read_runs, record_run
+from vpnleakcheck.history import clear_history, history_path, read_runs, record_run
 from vpnleakcheck.result import CheckResult, Classification, Owner, Status
 from vpnleakcheck.verdict import Reason, Verdict, VerdictResult
 
@@ -149,3 +149,20 @@ def test_a_newer_database_is_left_alone() -> None:
         record_run([IPV4], OK, WHEN)
     with pytest.raises(ValueError, match="version 99"):
         read_runs()
+
+
+def test_clear_removes_the_data_from_the_file_itself() -> None:
+    record_run([IPV4], OK, WHEN, network="Example Cafe")
+    record_run([IPV4], OK, WHEN)
+
+    assert clear_history() == 2
+
+    assert read_runs() == []
+    content = history_path().read_bytes()
+    assert b"Example Cafe" not in content
+    assert b"8.8.8.8" not in content
+
+
+def test_clear_without_a_database_creates_nothing() -> None:
+    assert clear_history() == 0
+    assert not history_path().exists()

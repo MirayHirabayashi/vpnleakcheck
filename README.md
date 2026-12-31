@@ -69,9 +69,11 @@ Every run is also saved to a local history, so you can look back at which networ
 ```bash
 vpnleakcheck history            # newest first
 vpnleakcheck history --last 5
+vpnleakcheck history --export csv > history.csv   # or json
+vpnleakcheck history --clear    # deletes every run
 ```
 
-It is stored in `~/.local/share/vpnleakcheck/history.db`, readable only by you.
+It is stored in `~/.local/share/vpnleakcheck/history.db`, readable only by you. An export holds real IP addresses, so take care where you share it.
 
 ## Development
 

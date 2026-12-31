@@ -122,6 +122,25 @@ def read_runs(last: int | None = None) -> list[Run]:
     ]
 
 
+def clear_history() -> int:
+    """Delete every run and return how many there were.
+
+    Raises OSError, sqlite3.Error or ValueError if the database is broken.
+    """
+    path = history_path()
+    if not path.exists():
+        return 0
+    with closing(sqlite3.connect(path)) as db:
+        _check_version(db)
+        with db:
+            count = db.execute("DELETE FROM runs").rowcount
+        # DELETE only marks the space as free: the addresses would still be in
+        # the file. VACUUM rewrites it without them. It can't run inside a
+        # transaction, hence after the `with` block.
+        db.execute("VACUUM")
+    return count
+
+
 def _stored(check: CheckResult, leaking: bool) -> dict:
     """One check as history keeps it.
 

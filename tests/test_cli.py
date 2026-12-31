@@ -279,8 +279,50 @@ def test_history_with_a_broken_database_fails() -> None:
     result = runner.invoke(app, ["history"])
 
     assert result.exit_code == 3
-    assert "Error: can't read" in result.stderr
+    assert "Error: can't use" in result.stderr
 
 
 def test_history_rejects_last_zero() -> None:
     assert runner.invoke(app, ["history", "--last", "0"]).exit_code != 0
+
+
+@pytest.mark.parametrize("kind", ["csv", "json"])
+def test_history_export_prints_only_the_data(fake_run: list[float], kind: str) -> None:
+    runner.invoke(app, [])
+
+    result = runner.invoke(app, ["history", "--export", kind])
+
+    assert result.exit_code == 0
+    if kind == "json":
+        assert json.loads(result.stdout)[0]["verdict"] == "UNCERTAIN"
+    else:
+        header, row = result.stdout.splitlines()
+        assert header.startswith('"timestamp","network"')
+        assert '"UNCERTAIN"' in row
+
+
+def test_history_clear_deletes_every_run(fake_run: list[float]) -> None:
+    runner.invoke(app, [])
+
+    result = runner.invoke(app, ["history", "--clear"])
+
+    assert result.output.strip() == "Deleted 1 run."
+    assert read_runs() == []
+
+
+@pytest.mark.parametrize(
+    "extra", [["--last", "1"], ["--export", "csv"]], ids=["last", "export"]
+)
+def test_history_clear_refuses_other_options(
+    fake_run: list[float], extra: list[str]
+) -> None:
+    runner.invoke(app, [])
+
+    result = runner.invoke(app, ["history", "--clear", *extra])
+
+    assert result.exit_code != 0
+    assert len(read_runs()) == 1
+
+
+def test_history_rejects_an_unknown_export_format() -> None:
+    assert runner.invoke(app, ["history", "--export", "xml"]).exit_code != 0

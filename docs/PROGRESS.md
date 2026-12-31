@@ -5,7 +5,7 @@ Updated at the end of every step. A new session starts by reading this file.
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
 **Current milestone:** M6 Baseline and history
-**Current step:** M6.3c (M5.4 still open: manual scenarios 4 and 5)
+**Current step:** M6.3d (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -56,7 +56,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M6.2b Wire the comparison into the run, report and `--json`
 - [x] M6.3a `history.py`: SQLite storage (add a run, read newest first). Parameterised SQL only, folder `0700`, DB file `0600`, IPv6 cut to /64
 - [x] M6.3b Record every run + `history` command with `--last` (M5.2c sanitiser on display; a failed write warns, never crashes)
-- [ ] M6.3c `--export csv|json` with CSV-injection escaping (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows, runs `VACUUM`
+- [x] M6.3c `--export csv|json` with CSV-injection escaping (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows, runs `VACUUM`
 - [ ] M6.3d Network name: SSID where the OS allows it, else "unknown network"; optional `--label`
 
 ### M7 Kill switch, watch, release (Level 2 done)
@@ -235,6 +235,8 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **Network name (M6.3d, decided in M6.3a):** read the SSID where the OS allows it, else "unknown network", plus an optional `--label`. On macOS 15.7 `ipconfig` and `system_profiler` redact it and `networksetup` reports "not associated" (tested 2026-12-31). Rejected: `pyobjc` for Location Services (new dependency, unsure a terminal program gets the permission).
 - **Recording (M6.3b):** every normal run is saved after its output; a failure warns on stderr and keeps the verdict and exit code. `baseline` runs aren't recorded.
 - **History display (M6.3b):** one line per run (local time, verdict, network) with a note underneath (IPv4 owner, then what leaked or was in doubt), not a table, so narrow terminals keep it.
+- **Export (M6.3c):** to stdout. CSV is one flat row per run with fixed columns, every cell quoted, control characters dropped and formula starts prefixed with `'`; JSON keeps raw values, as `--json` does.
+- **Clear (M6.3c):** `DELETE` then `VACUUM`, no confirmation (like `baseline --clear`), and not combinable with `--last` or `--export`.
 
 ### Security hardening (M5.2c)
 

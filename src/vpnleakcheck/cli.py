@@ -5,6 +5,7 @@ import sys
 import traceback
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from enum import StrEnum
 from importlib.metadata import version
 from typing import Annotated, NoReturn
 
@@ -26,7 +27,8 @@ from vpnleakcheck.baseline import (
 from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.config import load_user_endpoints, load_user_providers
 from vpnleakcheck.endpoints import Endpoints
-from vpnleakcheck.history import history_path, read_runs, record_run
+from vpnleakcheck.history import clear_history, history_path, read_runs, record_run
+from vpnleakcheck.history_export import to_export_csv, to_export_json
 from vpnleakcheck.json_output import to_json
 from vpnleakcheck.report import render_baseline, render_history, render_report
 from vpnleakcheck.run import DEFAULT_TIMEOUT, RunResult, run
@@ -159,19 +161,43 @@ def baseline_command(
         _fail(f"can't use {baselines_path()}: {error}")
 
 
+class ExportFormat(StrEnum):
+    CSV = "csv"
+    JSON = "json"
+
+
 @app.command("history")
 def history_command(
     last: Annotated[
         int | None,
-        typer.Option("--last", min=1, help="Show only the newest N runs."),
+        typer.Option("--last", min=1, help="Only the newest N runs."),
     ] = None,
+    export: Annotated[
+        ExportFormat | None,
+        typer.Option("--export", help="Print the runs as CSV or JSON."),
+    ] = None,
+    clear: Annotated[bool, typer.Option("--clear", help="Delete all runs.")] = False,
 ) -> None:
     """List past runs, newest first."""
+    if clear and (export is not None or last is not None):
+        raise typer.BadParameter("--clear deletes everything: use it on its own.")
+
     try:
+        if clear:
+            count = clear_history()
+            typer.echo(f"Deleted {count} run{'' if count == 1 else 's'}.")
+            return
         runs = read_runs(last)
     except (OSError, sqlite3.Error, ValueError) as error:
-        _fail(f"can't read {history_path()}: {error}")
-    render_history(Console(), runs)
+        _fail(f"can't use {history_path()}: {error}")
+
+    match export:
+        case ExportFormat.CSV:
+            typer.echo(to_export_csv(runs), nl=False)
+        case ExportFormat.JSON:
+            typer.echo(to_export_json(runs))
+        case None:
+            render_history(Console(), runs)
 
 
 def _record(outcome: RunResult, when: datetime) -> None:
