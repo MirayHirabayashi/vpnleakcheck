@@ -134,6 +134,7 @@ def _run(command: list[str]) -> str | None:
             command,
             capture_output=True,
             text=True,
+            errors="replace",  # a stray byte must not raise
             timeout=COMMAND_TIMEOUT,
             check=True,
         )

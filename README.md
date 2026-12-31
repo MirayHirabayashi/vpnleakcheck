@@ -67,13 +67,14 @@ It refuses to save while a VPN seems to be on (`--force` overrides). It is store
 Every run is also saved to a local history, so you can look back at which networks leaked:
 
 ```bash
+vpnleakcheck --label "hotel lobby"   # name the place for later
 vpnleakcheck history            # newest first
 vpnleakcheck history --last 5
 vpnleakcheck history --export csv > history.csv   # or json
 vpnleakcheck history --clear    # deletes every run
 ```
 
-It is stored in `~/.local/share/vpnleakcheck/history.db`, readable only by you. An export holds real IP addresses, so take care where you share it.
+It is stored in `~/.local/share/vpnleakcheck/history.db`, readable only by you. Each run records the Wi-Fi name where the system allows it. Recent macOS versions hide it, so use `--label` there. An export holds real IP addresses, so take care where you share it.
 
 ## Development
 

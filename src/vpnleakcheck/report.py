@@ -23,7 +23,7 @@ from vpnleakcheck.checks.dns import DNS_CHECK
 from vpnleakcheck.checks.interfaces import INTERFACE_CHECK
 from vpnleakcheck.checks.public_ip import IPV4_CHECK, IPV6_CHECK
 from vpnleakcheck.checks.resolvers import ConfiguredResolver
-from vpnleakcheck.history import Run
+from vpnleakcheck.history import UNKNOWN_NETWORK, Run
 from vpnleakcheck.result import CheckResult, Owner, Status
 from vpnleakcheck.sanitize import clean
 from vpnleakcheck.verdict import (
@@ -203,12 +203,21 @@ def render_history(console: Console, runs: Sequence[Run]) -> None:
             start,
             (run.verdict.ljust(verdict_width), VERDICT_STYLE[run.verdict]),
             " " * GAP,
-            clean(run.label or run.network),
+            _place(run),
         )
         console.print(_indent(line))
         if note := _history_note(run):
             console.print(_indent(Text(note, style="dim"), INDENT + len(start)))
     console.print()
+
+
+def _place(run: Run) -> str:
+    """The user's label and the Wi-Fi name, whichever are known."""
+    network = clean(run.network)
+    if not run.label:
+        return network
+    label = clean(run.label)
+    return label if run.network == UNKNOWN_NETWORK else f"{label} ({network})"
 
 
 def _history_note(run: Run) -> str:

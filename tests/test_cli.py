@@ -326,3 +326,22 @@ def test_history_clear_refuses_other_options(
 
 def test_history_rejects_an_unknown_export_format() -> None:
     assert runner.invoke(app, ["history", "--export", "xml"]).exit_code != 0
+
+
+def test_a_run_records_the_network_and_label(
+    fake_run: list[float], network_name: str
+) -> None:
+    runner.invoke(app, ["--label", "  hotel lobby "])
+
+    [run] = read_runs()
+    assert (run.network, run.label) == (network_name, "hotel lobby")
+
+
+def test_a_blank_label_is_no_label(fake_run: list[float]) -> None:
+    runner.invoke(app, ["--label", "  "])
+
+    assert read_runs()[0].label is None
+
+
+def test_label_before_a_command_is_refused() -> None:
+    assert runner.invoke(app, ["--label", "x", "history"]).exit_code != 0

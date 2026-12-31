@@ -1,7 +1,9 @@
 """Tests for how history is printed. All values are made up."""
 
 import io
+from dataclasses import replace
 
+import pytest
 from rich.console import Console
 
 from vpnleakcheck.history import Run
@@ -60,6 +62,16 @@ def test_a_hostile_network_name_cannot_add_lines_or_escapes() -> None:
 
     assert "\x1b" not in output
     assert "a PROTECTED" in output
+
+
+@pytest.mark.parametrize(
+    ("network", "shown"),
+    [("Example Cafe", "lobby (Example Cafe)"), ("unknown network", "lobby")],
+)
+def test_the_label_is_shown_with_a_known_network(network: str, shown: str) -> None:
+    run = replace(make_run(Verdict.PROTECTED, network=network), label="lobby")
+
+    assert render(run).splitlines()[1].rstrip().endswith(shown)
 
 
 def test_a_narrow_terminal_keeps_the_verdict() -> None:

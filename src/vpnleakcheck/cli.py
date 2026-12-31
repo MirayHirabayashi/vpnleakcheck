@@ -24,6 +24,7 @@ from vpnleakcheck.baseline import (
     read_baselines,
     save_baseline,
 )
+from vpnleakcheck.checks.network import get_network_name
 from vpnleakcheck.checks.ownership import Providers
 from vpnleakcheck.config import load_user_endpoints, load_user_providers
 from vpnleakcheck.endpoints import Endpoints
@@ -79,6 +80,10 @@ def main(
         bool,
         typer.Option("--json", help="Print the results as JSON."),
     ] = False,
+    label: Annotated[
+        str | None,
+        typer.Option("--label", help="Your name for this place, kept in history."),
+    ] = None,
 ) -> None:
     """Check whether your VPN is protecting you on the current network."""
     if ctx.invoked_subcommand is not None:
@@ -88,6 +93,8 @@ def main(
             raise typer.BadParameter(
                 f"Put options after the command: {ctx.invoked_subcommand} --timeout N"
             )
+        if label is not None:
+            raise typer.BadParameter("--label only applies to a normal run.")
         return
 
     providers, endpoints = _load_settings()
@@ -113,7 +120,7 @@ def main(
             suggest_baseline=not baselines and warning is None,
         )
     # After the output, so a slow or broken database never holds it back.
-    _record(outcome, now)
+    _record(outcome, now, (label or "").strip() or None)
     raise typer.Exit(EXIT_CODES[outcome.verdict.verdict])
 
 
@@ -200,10 +207,16 @@ def history_command(
             render_history(Console(), runs)
 
 
-def _record(outcome: RunResult, when: datetime) -> None:
+def _record(outcome: RunResult, when: datetime, label: str | None) -> None:
     """Add the run to history. A failure warns and changes nothing else."""
     try:
-        record_run(outcome.results, outcome.verdict, when)
+        record_run(
+            outcome.results,
+            outcome.verdict,
+            when,
+            network=get_network_name(),
+            label=label,
+        )
     except (OSError, sqlite3.Error, ValueError) as error:
         message = clean(str(error), limit=200)
         # stderr, so --json output stays valid JSON.

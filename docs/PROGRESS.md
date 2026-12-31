@@ -4,8 +4,8 @@ Updated at the end of every step. A new session starts by reading this file.
 
 Concepts worth writing about are in [PORTFOLIO_NOTES.md](PORTFOLIO_NOTES.md).
 
-**Current milestone:** M6 Baseline and history
-**Current step:** M6.3d (M5.4 still open: manual scenarios 4 and 5)
+**Current milestone:** M7 Kill switch, watch, release
+**Current step:** M7.1 (M5.4 still open: manual scenarios 4 and 5)
 
 ## Milestones
 
@@ -57,7 +57,7 @@ Each milestone is split into small steps. One step = one small change I can read
 - [x] M6.3a `history.py`: SQLite storage (add a run, read newest first). Parameterised SQL only, folder `0700`, DB file `0600`, IPv6 cut to /64
 - [x] M6.3b Record every run + `history` command with `--last` (M5.2c sanitiser on display; a failed write warns, never crashes)
 - [x] M6.3c `--export csv|json` with CSV-injection escaping (prefix `'` to cells starting with `= + - @`, tab, CR); `--clear` deletes rows, runs `VACUUM`
-- [ ] M6.3d Network name: SSID where the OS allows it, else "unknown network"; optional `--label`
+- [x] M6.3d Network name: SSID where the OS allows it, else "unknown network"; optional `--label`
 
 ### M7 Kill switch, watch, release (Level 2 done)
 - [ ] M7.1 `killswitch` test
@@ -237,6 +237,7 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 - **History display (M6.3b):** one line per run (local time, verdict, network) with a note underneath (IPv4 owner, then what leaked or was in doubt), not a table, so narrow terminals keep it.
 - **Export (M6.3c):** to stdout. CSV is one flat row per run with fixed columns, every cell quoted, control characters dropped and formula starts prefixed with `'`; JSON keeps raw values, as `--json` does.
 - **Clear (M6.3c):** `DELETE` then `VACUUM`, no confirmation (like `baseline --clear`), and not combinable with `--last` or `--export`.
+- **Network name (M6.3d):** `get_network_name()` in `checks/network.py`, a helper called only when a run is saved. macOS: `ipconfig getsummary` on the Wi-Fi device; Linux: `nmcli`, else `iwgetid`; absolute paths. `--label` is a root option, refused before a subcommand. The Linux commands are untested on a real machine.
 
 ### Security hardening (M5.2c)
 
@@ -256,4 +257,5 @@ Record each choice and why, one line each, so later sessions don't reopen them.
 Resolve each one before (or during) the step in brackets.
 
 - [M7.3] README "Limitations" section: ownership lookups send your IP to a third party; browser DNS-over-HTTPS and WebRTC are invisible to a CLI. Add a "Privacy" note: your public IP (your real home IP when the VPN is off) and the resolver IP go to RIPEstat; the IP services see your IP; the local network sees the DNS lookups and the plain-HTTP portal probe. Proxy environment variables are ignored on purpose.
+- [M7.3] README Limitations: recent macOS hides the Wi-Fi name (use `--label`); the Linux `nmcli`/`iwgetid` lookup is unverified on a real machine.
 - [M7.3] Windows support: not a goal (spec is macOS first, Linux second), and untested (CI has no Windows runner). It wouldn't crash, but `check_interfaces` would nearly always say "no VPN": Windows adapter names are free text (`NordLynx`, `ProtonVPN`, `OpenVPN Wintun`, a WireGuard tunnel named `Home`) and don't fit the case-sensitive prefix pattern. `get_configured_resolvers` returns an empty list (no `scutil`/`resolvectl`/`/etc/resolv.conf`); the HTTP and DNS checks should work. For now, say "Windows not supported" in README Limitations. If wanted later, make it its own milestone: detect tunnels by adapter type (psutil doesn't expose it) and add a Windows resolver source.
